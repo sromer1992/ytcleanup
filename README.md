@@ -2,6 +2,10 @@
 
 See what you’ve watched and remove multiple videos from your YouTube Watch Later list in one go.
 
+> **AI disclosure**
+>
+> We used a large language model (LLM) to build and test YT Cleanup. The extension itself doesn’t use AI or send your playlist to an AI service.
+
 [**Download for Chrome (.zip)**](https://github.com/sromer1992/ytcleanup/releases/latest/download/YT-Cleanup.zip) · [How to install](#install)
 
 ![YT Cleanup showing watch progress, channel and date filters, and three videos selected for removal](docs/screenshots/watch-later.png)
