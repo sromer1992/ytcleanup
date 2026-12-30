@@ -1,21 +1,25 @@
 # YT Cleanup
 
-Browse Watch Later in a separate Chrome window. Filter by channel, date added or playback progress, remove videos in bulk and restore one or more videos from your local removal history.
+I wanted to clean up my **YouTube Watch Later** list without having to remove videos one at a time, so I made this Chrome extension.
 
-YT Cleanup follows the light or dark appearance of its YouTube tab. Change **Appearance** on YouTube to switch themes. The manager remembers the last theme while it waits for the playlist to load.
+You can see what you’ve already watched and what you’re halfway through. Filter by channel or date added, tick a few videos and remove them in one go.
 
-## Install
+Accidentally removed something? Open **History**, tick the videos you want back and click **Restore selected**.
 
-1. Use Chrome 116 or later on a computer. If you downloaded the ZIP, extract it to a folder you plan to keep.
-2. Enter `chrome://extensions` in Chrome’s address bar and turn on **Developer mode**.
-3. Choose **Load unpacked** and select the folder containing `manifest.json`. For a Git clone or GitHub’s **Download ZIP**, choose the `extension` subfolder. For the packaged `YT Cleanup-1.5.0.zip`, select the extracted folder itself.
-4. Open the Extensions menu, pin **YT Cleanup**, then click its button. Sign into the YouTube account you want to manage in the same Chrome profile.
+## [↓ Download YT Cleanup for Chrome](https://github.com/sromer1992/ytcleanup/releases/latest/download/YT-Cleanup.zip)
 
-[Google’s illustrated installation guide](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked) also covers pinning and reloading.
+**Desktop Chrome 116 or later** · [Release notes](https://github.com/sromer1992/ytcleanup/releases/latest)
 
-### Updating an unpacked copy
+1. Extract **YT-Cleanup.zip** somewhere you’ll keep it. Chrome loads the extension from that folder.
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. Click **Load unpacked** and select the extracted folder containing `manifest.json`.
+4. Sign in to YouTube, then open Chrome’s Extensions menu and click **YT Cleanup**. Pin it if you want it on your toolbar.
 
-Finish any pending operation and close the manager window. If updating from a ZIP, copy its extracted files into the folder Chrome already uses. Skip copying if that folder was updated in place. In `chrome://extensions`, click **Reload** on the existing extension, which may still say **LaterGrid**. Reopen **YT Cleanup** from the toolbar. Keep the same folder and Chrome profile to preserve local data.
+If you used GitHub’s **Code → Download ZIP** or cloned the repo, select the `extension` subfolder in step 3.
+
+**Already installed?** Close the YT Cleanup window, copy the new files over the ones in your existing folder and click **Reload** on YT Cleanup in `chrome://extensions`. Using the same folder and Chrome profile preserves your history, dates and playback marks.
+
+YT Cleanup opens in a separate window and follows YouTube’s light or dark theme. Leave the Watch Later tab open while you use it.
 
 ## Mark videos as not watched
 
