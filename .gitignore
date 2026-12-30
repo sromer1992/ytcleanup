@@ -1,0 +1,14 @@
+node_modules/
+__pycache__/
+*.pyc
+*.zip
+*.crx
+*.pem
+*.csv
+*.log
+/.preview-assets/
+/LaterGrid-*/
+/*.png
+/Watch later - YouTube*
+.DS_Store
+Thumbs.db

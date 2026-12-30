@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Watch Later · YT Cleanup</title>
+  <link rel="icon" href="icons/32.png">
+  <link rel="stylesheet" href="manager.css">
+  <script type="module" src="manager.js"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.3"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12m0-12L6 18"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 10a9 9 0 0 1 15-4l2 2M21 14A9 9 0 0 1 6 18l-2-2"/><path d="M20 3v5h-5M4 21v-5h5"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.4 9.3a2.7 2.7 0 1 1 4.45 2.1C12.75 12.25 12 12.32 12 14M12 17h.01"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M3 6h18M3 12h13M3 18h8"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.3"/><rect x="14" y="3" width="7" height="7" rx="1.3"/><rect x="3" y="14" width="7" height="7" rx="1.3"/><rect x="14" y="14" width="7" height="7" rx="1.3"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 5h13M8 12h13M8 19h13M3 5h.3M3 12h.3M3 19h.3"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 13a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-13m-9 4v7m4-7v7"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 4.5a1.5 1.5 0 0 1 2.27-1.28l12.5 7.5a1.5 1.5 0 0 1 0 2.56l-12.5 7.5A1.5 1.5 0 0 1 6 19.5z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.4"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"/></symbol>
+    <symbol id="i-channel" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-5h4a6 6 0 0 1 6 5v2"/></symbol>
+    <symbol id="i-replay" viewBox="0 0 24 24"><path d="M4 9a8.5 8.5 0 1 1 .5 7M4 4v5h5M12 8v5l3 1.5"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap top">
+      <div class="brand"><img src="icons/mark.svg" alt="" width="34" height="34">YT Cleanup</div>
+      <label class="search"><svg><use href="#i-search"/></svg>
+        <input id="search" type="search" aria-label="Search videos or channels" placeholder="Search videos or channels" autocomplete="off" spellcheck="false">
+        <kbd>/</kbd>
+      </label>
+      <div class="tools">
+        <button id="openHistory" class="plain" title="Removal history" aria-label="Removal history" aria-haspopup="dialog"><svg><use href="#i-replay"/></svg><span>History</span></button>
+        <button id="refresh" class="plain" title="Refresh" aria-label="Refresh"><svg><use href="#i-refresh"/></svg><span>Refresh</span></button>
+        <span class="divider"></span>
+        <button id="youtube" class="plain" title="Go to the YouTube tab">YouTube<svg><use href="#i-up"/></svg></button>
+        <button id="help" class="icon" title="Help and shortcuts" aria-label="Help and shortcuts"><svg><use href="#i-help"/></svg></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="heading">
+      <div class="title"><h1>Watch Later</h1><span id="summary"></span></div>
+      <div class="view">
+        <label class="sort">
+          <svg><use href="#i-sort"/></svg><span id="sortLabel">Playlist order</span><svg><use href="#i-down"/></svg>
+          <select id="sort" aria-label="Sort videos">
+            <option value="original">Playlist order</option>
+            <option value="reverse">Reverse order</option>
+            <option value="yt-newest">Newest added</option>
+            <option value="yt-oldest">Oldest added</option>
+            <option value="progress">Most watched</option>
+            <option value="long">Longest first</option>
+            <option value="short">Shortest first</option>
+            <option value="title">Title A–Z</option>
+            <option value="channel">Channel A–Z</option>
+            <optgroup label="Recorded dates · unknown last">
+              <option value="newest">Newest known date</option>
+              <option value="oldest">Oldest known date</option>
+            </optgroup>
+          </select>
+        </label>
+        <div class="toggle" role="group" aria-label="View">
+          <button id="grid" class="icon" title="Grid view" aria-label="Grid view" aria-pressed="true"><svg><use href="#i-grid"/></svg></button>
+          <button id="list" class="icon" title="List view" aria-label="List view" aria-pressed="false"><svg><use href="#i-list"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <div class="toolbar">
+      <div class="filters" role="group" aria-label="Filter by progress">
+        <button data-filter="all" aria-pressed="true">All videos <span></span></button>
+        <button data-filter="started" aria-pressed="false">In progress <span></span></button>
+        <button data-filter="watched" aria-pressed="false">Watched <span></span></button>
+        <button data-filter="fresh" aria-pressed="false">No progress <span></span></button>
+        <button data-filter="unwatched" aria-pressed="false" hidden>Not watched <span></span></button>
+        <button data-filter="unavailable" aria-pressed="false" hidden>Unavailable <span></span></button>
+      </div>
+      <div class="facets">
+        <button class="facet" id="channels" aria-haspopup="dialog"><svg><use href="#i-channel"/></svg><span>All channels</span><svg><use href="#i-down"/></svg></button>
+        <button class="facet" id="dates" aria-haspopup="dialog"><svg><use href="#i-calendar"/></svg><span>Date added</span><svg><use href="#i-down"/></svg></button>
+        <button class="plain" id="reset" hidden>Clear filters</button>
+      </div>
+      <label class="selectAll"><input type="checkbox" id="selectAll"><span id="selectLabel">Select all</span></label>
+    </div>
+    <div id="notice" role="status" hidden>
+      <span id="noticeText"></span>
+      <button id="noticeHistory" class="plain" aria-haspopup="dialog" hidden>View history</button>
+      <button id="resume" class="secondary" hidden>Check again</button>
+      <button id="dismiss" class="icon" aria-label="Dismiss"><svg><use href="#i-close"/></svg></button>
+    </div>
+    <section id="state" aria-live="polite">
+      <div class="stateIcon"><svg><use href="#i-clock"/></svg></div>
+      <h2 id="stateTitle">Loading Watch Later…</h2>
+      <p id="stateDescription">Keep the YouTube tab open while YT Cleanup collects your videos.</p>
+      <button class="secondary" id="stateButton" hidden>Clear filters</button>
+    </section>
+    <div id="videos" aria-label="Watch Later videos"></div>
+    <div id="sentinel" aria-hidden="true"></div>
+  </main>
+
+  <aside id="actionBar" hidden aria-label="Selection">
+    <div class="selection">
+      <span class="selectedIcon"><svg><use href="#i-check"/></svg></span>
+      <div><strong id="selectedCount" aria-live="polite"></strong><small id="selectedInfo"></small></div>
+    </div>
+    <button id="clear" class="plain">Clear</button>
+    <button id="mark" class="secondary"><svg><use href="#i-replay"/></svg><span>Mark as not watched</span></button>
+    <button id="review" class="primary"><svg><use href="#i-trash"/></svg>Remove selected</button>
+    <button id="stop" class="secondary" hidden>Stop after this video</button>
+    <progress id="meter" hidden aria-label="Removal progress"></progress>
+  </aside>
+
+  <div id="feedback" role="status" hidden>
+    <span></span><button class="plain" id="undo">Undo</button>
+  </div>
+
+  <dialog id="channelDialog" aria-labelledby="channelTitle">
+    <h2 id="channelTitle">Filter by channel</h2>
+    <label class="search"><svg><use href="#i-search"/></svg>
+      <input id="channelSearch" type="search" aria-label="Find a channel" placeholder="Search channels" autocomplete="off" autofocus>
+    </label>
+    <div id="channelList"></div>
+    <div class="dialogButtons">
+      <button id="allChannels" class="plain">Clear</button>
+      <button id="cancelChannels" class="secondary">Cancel</button>
+      <button id="applyChannels" class="primary">Apply</button>
+    </div>
+  </dialog>
+
+  <dialog id="orderDialog" aria-labelledby="orderTitle">
+    <h2 id="orderTitle">Change Watch Later order?</h2>
+    <p id="orderText"></p>
+    <p>YouTube may save this setting across devices and replace your manual order. Once a date order is confirmed, YT Cleanup can reverse it locally.</p>
+    <div class="dialogButtons">
+      <button id="cancelOrder" class="secondary" autofocus>Cancel</button>
+      <button id="applyOrder" class="primary">Sort on YouTube</button>
+    </div>
+  </dialog>
+  <dialog id="dateDialog" aria-labelledby="dateTitle">
+    <h2 id="dateTitle">Filter by date added</h2>
+    <p id="coverage"></p>
+    <form id="dateForm">
+      <select id="preset" aria-label="Date range">
+        <option value="any">Any date</option>
+        <option value="7">Last 7 days</option>
+        <option value="30">Last 30 days</option>
+        <option value="90">Last 90 days</option>
+        <option value="365">Last 365 days</option>
+        <option value="year">This year</option>
+        <option value="lastYear">Last year</option>
+        <option value="custom">Custom range</option>
+        <option value="known">Known dates</option>
+        <option value="unknown">Unknown dates</option>
+      </select>
+      <div class="dateFields">
+        <label>From<input type="date" id="dateFrom"></label>
+        <label>Through<input type="date" id="dateTo"></label>
+      </div>
+      <div class="importBox tracking">
+        <label for="track"><span>Track new saves in Chrome</span><input id="track" type="checkbox" role="switch"></label>
+        <p>Record Watch Later saves on www.youtube.com in this Chrome profile, even when YT Cleanup is closed. Refresh to see new dates. Saves from other devices can be missing.</p>
+        <button type="button" class="plain" id="clearTracked" hidden>Clear tracked dates</button>
+        <div id="trackingResult" role="status"></div>
+      </div>
+      <details class="importBox" id="olderDates">
+        <summary>Import older dates from Google Takeout <small>Optional</small></summary>
+        <p>Export <strong>YouTube and YouTube Music → playlists</strong> in <a href="https://takeout.google.com/" target="_blank" rel="noopener noreferrer">Google Takeout ↗</a>. Extract the ZIP and choose <strong>Watch later-videos.csv</strong>. Only matching IDs and saved dates stay in this browser.</p>
+        <div class="fileActions">
+          <input id="file" type="file" accept=".csv,text/csv" hidden>
+          <button id="import" type="button" class="secondary">Import CSV</button>
+          <button id="forget" type="button" class="plain" hidden>Clear imported dates</button>
+        </div>
+        <div id="importResult" role="status"></div>
+      </details>
+      <div id="dateError" role="alert"></div>
+      <div class="dialogButtons">
+        <button id="cancelDates" type="button" class="secondary">Cancel</button>
+        <button id="applyDates" type="submit" class="primary">Apply</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="historyDialog" aria-labelledby="historyTitle">
+    <div class="historyHeading">
+      <h2 id="historyTitle">Removal history</h2>
+      <button class="icon" id="closeHistory" aria-label="Close history"><svg><use href="#i-close"/></svg></button>
+    </div>
+    <p>Restore one video or select several to add them back to Watch Later.</p>
+    <label class="search"><svg><use href="#i-search"/></svg>
+      <input id="historySearch" type="search" aria-label="Search removal history" placeholder="Search titles or channels" autocomplete="off" autofocus>
+      <span id="historyCount" aria-live="polite"></span>
+    </label>
+    <div id="historyTools" hidden>
+      <label class="selectAll"><input type="checkbox" id="historyAll"><span id="historyAllLabel">Select all</span></label>
+      <span id="historySelected" role="status"></span>
+      <button class="plain" id="historyDeselect" aria-label="Clear history selection" hidden>Clear</button>
+      <button class="primary" id="restoreSelected" disabled><svg aria-hidden="true"><use href="#i-replay"/></svg>Restore selected</button>
+    </div>
+    <p id="historyWarning" role="alert"></p>
+    <p id="restoreStatus" role="status"></p>
+    <p id="historyEmpty" role="status"></p>
+    <div id="historyList" tabindex="0" aria-label="Removed videos">
+      <button class="plain" id="historyMore" hidden>Show more</button>
+    </div>
+    <div class="dialogButtons">
+      <button id="historyClear" class="plain">Clear history</button>
+      <button id="historyExport" class="secondary"><svg><use href="#i-save"/></svg>Save links</button>
+    </div>
+  </dialog>
+  <template id="historyItem">
+    <div class="historyRow">
+      <label class="selectAll historyPick"><input type="checkbox"></label>
+      <a class="historyLink" title="Open on YouTube" target="_blank" rel="noopener noreferrer">
+        <span class="historyThumb"><img alt="" loading="lazy" referrerpolicy="no-referrer"><span class="historyDuration"></span></span>
+        <span class="historyDetails"><span class="historyTitle"></span><span class="historyMeta"></span></span>
+        <svg class="historyOpen" aria-hidden="true"><use href="#i-up"/></svg>
+      </a>
+      <button class="restoreVideo secondary"><svg aria-hidden="true"><use href="#i-replay"/></svg><span>Restore</span></button>
+      <span class="returned" title="Back in Watch Later" hidden><svg aria-hidden="true"><use href="#i-check"/></svg>Restored</span>
+    </div>
+  </template>
+  <dialog id="eraseDialog" aria-labelledby="eraseTitle">
+    <h2 id="eraseTitle">Clear all removal history?</h2>
+    <p>This permanently deletes all saved removal links for this playlist in this browser, including entries outside your search. Your YouTube playlist stays unchanged.</p>
+    <div class="dialogButtons">
+      <button id="cancelErase" class="secondary" autofocus>Cancel</button>
+      <button id="eraseHistory" class="primary">Clear history</button>
+    </div>
+  </dialog>
+  <dialog id="confirm" aria-labelledby="question">
+    <h2 id="question"></h2>
+    <p id="impact"></p>
+    <div id="reviewList" tabindex="0" aria-label="Selected videos"></div>
+    <div class="dialogButtons">
+      <button id="download" class="plain"><svg><use href="#i-save"/></svg>Save links</button>
+      <button id="cancel" class="secondary" autofocus>Cancel</button>
+      <button id="remove" class="primary">Remove</button>
+    </div>
+  </dialog>
+  <dialog id="about" aria-labelledby="aboutTitle">
+    <h2 id="aboutTitle">Using YT Cleanup</h2>
+    <p>Open <strong>History</strong> and choose <strong>Restore</strong> beside a video, or tick several and choose <strong>Restore selected</strong>. Selections carry across searches. The playlist reloads in the background to verify each save. Click a title to open it on YouTube.</p>
+    <p>After you confirm a removal, YT Cleanup switches to the YouTube tab. Keep it visible until the batch finishes. Use <strong>Stop after this video</strong> in that tab to end the batch early. Refresh in YT Cleanup reloads your playlist and clears your selection.</p>
+    <h3>Playback progress</h3>
+    <p>Watched means YouTube shows 100%. No progress means there’s no recorded progress visible. History settings or a delayed update can hide previous plays.</p>
+    <p>Click a playback label or select several videos and choose <strong>Mark as not watched</strong>. This hides their progress in YT Cleanup on this device and leaves YouTube history alone. Click <strong>Not watched</strong> on a card to restore its YouTube progress.</p>
+    <h3>Channels and dates</h3>
+    <p>Click a channel name to see its videos, or open the channel filter to choose several. Date added uses saves observed in this Chrome profile. Open Date added to pause tracking, clear dates or import older dates from a Watch Later CSV.</p>
+    <p>Newest added and Oldest added use YouTube’s sort order, including videos with unknown dates. YT Cleanup asks before changing your playlist’s sort setting. The known-date options sort locally and put videos without dates last.</p>
+    <h3>Selecting videos</h3>
+    <p>Click a thumbnail to select it. Use the title or play button to open a video. Select all includes every match, even below the fold. Selections stay checked across filters.</p>
+    <div class="shortcut"><span>Search</span><kbd>/</kbd></div>
+    <div class="shortcut"><span>Choose a range</span><kbd>Shift + click</kbd></div>
+    <div class="shortcut"><span>Select all matches</span><kbd>Ctrl / ⌘ + A</kbd></div>
+    <div class="shortcut"><span>Clear selection</span><kbd>Esc</kbd></div>
+    <p class="iconCredit">Icon adapted from <a href="https://lucide.dev/icons/list-video" target="_blank" rel="noopener noreferrer">List Video</a> by Lucide Icons and Contributors · <a href="icons/lucide-LICENSE.txt" target="_blank" rel="noopener noreferrer">ISC licence</a></p>
+    <form method="dialog" class="dialogButtons"><button class="secondary">Got it</button></form>
+  </dialog>
+  <template id="card">
+    <article>
+      <div class="preview">
+        <button class="pick" type="button" role="checkbox" aria-checked="false">
+          <svg class="placeholder"><use href="#i-play"/></svg>
+          <img loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="">
+          <span class="box"><svg><use href="#i-check"/></svg></span>
+          <span class="duration"></span>
+          <span class="track"><progress max="100"></progress></span>
+        </button>
+        <a class="play" target="_blank" rel="noopener noreferrer" tabindex="-1"><svg><use href="#i-play"/></svg></a>
+      </div>
+      <div class="info">
+        <a class="videoTitle" target="_blank" rel="noopener noreferrer"></a>
+        <div class="details"><button class="channel"></button><button class="status"></button></div>
+        <div class="added"></div>
+      </div>
+    </article>
+  </template>
+</body>
+</html>

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 30 30">
+  <!-- Lucide List Video, https://lucide.dev/icons/list-video, ISC, see lucide-LICENSE.txt -->
+  <defs>
+    <linearGradient id="coral" x2="0" y2="1">
+      <stop stop-color="#ff565f"/>
+      <stop offset="1" stop-color="#e52c46"/>
+    </linearGradient>
+  </defs>
+  <rect width="30" height="30" fill="url(#coral)" rx="8"/>
+  <g transform="translate(2.5 3)" fill="none" stroke="white" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M21 5H3"/>
+    <path d="M10 12H3"/>
+    <path d="M10 19H3"/>
+    <path fill="white" stroke-width="1.7" d="M15 12.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997a1 1 0 0 1-1.517-.86z"/>
+  </g>
+</svg>

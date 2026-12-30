@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "YT Cleanup",
+  "version": "1.5.0",
+  "minimum_chrome_version": "116",
+  "description": "Filter YouTube Watch Later by channel, date or playback, remove videos in bulk and restore them from local history.",
+  "permissions": ["storage", "webRequest", "scripting"],
+  "host_permissions": ["https://www.youtube.com/*"],
+  "icons": {
+    "16": "icons/16.png",
+    "20": "icons/20.png",
+    "24": "icons/24.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "background": { "service_worker": "background.js" },
+  "action": {
+    "default_title": "Open Watch Later in YT Cleanup",
+    "default_icon": { "16": "icons/16.png", "20": "icons/20.png", "24": "icons/24.png", "32": "icons/32.png", "48": "icons/48.png" }
+  },
+  "content_scripts": [{
+    "matches": ["https://www.youtube.com/playlist*"],
+    "include_globs": ["https://www.youtube.com/playlist?list=WL*"],
+    "js": ["reader.js", "remove.js", "sort.js", "batch.js", "bridge.js"],
+    "run_at": "document_end"
+  }],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; style-src 'self'; img-src 'self' https://i.ytimg.com; connect-src 'none'"
+  }
+}
