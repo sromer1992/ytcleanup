@@ -1,6 +1,6 @@
 # YT Cleanup
 
-See what you’ve watched and remove multiple videos from your YouTube Watch Later list in one go.
+Easily clean up your YouTube Watch Later list. Sort by channel or date added, mark videos as unwatched and remove or restore them in bulk.
 
 > **AI disclosure**
 >
