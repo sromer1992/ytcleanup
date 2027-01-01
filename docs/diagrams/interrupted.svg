@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="198" viewBox="0 0 780 198" role="img" aria-labelledby="title" stroke-linecap="round" stroke-linejoin="round">
+  <title id="title">64 selected → 21 removed → 43 still selected</title>
+  <style>
+    text { font: 600 18px system-ui, sans-serif; text-anchor: middle; fill: #142536 }
+    .code { font: 15px ui-monospace, monospace; fill: #45596d }
+  </style>
+  <rect width="780" height="198" rx="12" fill="#f8fafc"/>
+  <path d="M226 70h57m-9-8 9 8-9 8" fill="none" stroke="#536778" stroke-width="2"/>
+  <path d="M486 70h57m-9-8 9 8-9 8" fill="none" stroke="#536778" stroke-width="2"/>
+  <g transform="matrix(.98 .2254 -.49 .6762 76 15)">
+    <path d="M0 100h158l2 3H2Z M158 0l2 3v100l-2-3Z" fill="#f1f5f9" stroke="#7b8899" stroke-width="0.9"/>
+    <rect x="0" y="0" width="158" height="100" rx="1" fill="#ffffff" stroke="#7b8899" stroke-width="0.9"/>
+    <rect x="1" y="1" width="156" height="14" rx="1" fill="#f1f5f9" stroke="none" stroke-width="0.9"/>
+    <circle cx="7" cy="8" r="1.6" fill="#7b8899" stroke="none"/>
+    <circle cx="13" cy="8" r="1.6" fill="#7b8899" stroke="none"/>
+    <circle cx="19" cy="8" r="1.6" fill="#7b8899" stroke="none"/>
+    <rect x="29" y="5" width="93" height="6" rx="3" fill="#ffffff" stroke="#c7d2df" stroke-width="0.9"/>
+    <rect x="137" y="3" width="13" height="10" rx="3" fill="#176bc0" stroke="none" stroke-width="0.9"/>
+    <path d="M140 6h7M140 9h4" fill="none" stroke="#ffffff" stroke-width="1.1"/>
+    <path d="M0 16h158" fill="none" stroke="#c7d2df" stroke-width="1"/>
+    <rect x="8" y="23" width="43" height="23" rx="3" fill="#dceeff" stroke="#176bc0" stroke-width="0.9"/>
+    <path d="M26.5 29.5l8 5-8 5Z" fill="#176bc0" stroke="none" stroke-width="1"/>
+    <rect x="7" y="22" width="14" height="14" rx="3" fill="#176bc0" stroke="none" stroke-width="0.9"/>
+    <path d="M10 29l3 3 5-7" fill="none" stroke="#ffffff" stroke-width="1.5"/>
+    <rect x="8" y="50" width="30" height="3" rx="1" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+    <rect x="57" y="23" width="43" height="23" rx="3" fill="#dceeff" stroke="#176bc0" stroke-width="0.9"/>
+    <path d="M75.5 29.5l8 5-8 5Z" fill="#176bc0" stroke="none" stroke-width="1"/>
+    <rect x="56" y="22" width="14" height="14" rx="3" fill="#176bc0" stroke="none" stroke-width="0.9"/>
+    <path d="M59 29l3 3 5-7" fill="none" stroke="#ffffff" stroke-width="1.5"/>
+    <rect x="57" y="50" width="34" height="3" rx="1" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+    <rect x="106" y="23" width="43" height="23" rx="3" fill="#f1f5f9" stroke="#c7d2df" stroke-width="0.9"/>
+    <path d="M124.5 29.5l8 5-8 5Z" fill="#7b8899" stroke="none" stroke-width="1"/>
+    <rect x="106" y="50" width="38" height="3" rx="1" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+    <rect x="8" y="60" width="43" height="23" rx="3" fill="#f1f5f9" stroke="#c7d2df" stroke-width="0.9"/>
+    <path d="M26.5 66.5l8 5-8 5Z" fill="#7b8899" stroke="none" stroke-width="1"/>
+    <rect x="8" y="87" width="30" height="3" rx="1" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+    <rect x="57" y="60" width="43" height="23" rx="3" fill="#dceeff" stroke="#176bc0" stroke-width="0.9"/>
+    <path d="M75.5 66.5l8 5-8 5Z" fill="#176bc0" stroke="none" stroke-width="1"/>
+    <rect x="56" y="59" width="14" height="14" rx="3" fill="#176bc0" stroke="none" stroke-width="0.9"/>
+    <path d="M59 66l3 3 5-7" fill="none" stroke="#ffffff" stroke-width="1.5"/>
+    <rect x="57" y="87" width="34" height="3" rx="1" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+    <rect x="106" y="60" width="43" height="23" rx="3" fill="#f1f5f9" stroke="#c7d2df" stroke-width="0.9"/>
+    <path d="M124.5 66.5l8 5-8 5Z" fill="#7b8899" stroke="none" stroke-width="1"/>
+    <rect x="106" y="87" width="38" height="3" rx="1" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+  </g>
+  <text x="130" y="151">64 selected</text>
+  <text x="130" y="176" class="code">Before removal</text>
+  <g transform="matrix(.98 .2254 -.49 .6762 336 15)">
+    <path d="M0 100h158l2 3H2Z M158 0l2 3v100l-2-3Z" fill="#f1f5f9" stroke="#7b8899" stroke-width="0.9"/>
+    <rect x="0" y="0" width="158" height="100" rx="1" fill="#ffffff" stroke="#7b8899" stroke-width="0.9"/>
+    <rect x="1" y="1" width="156" height="14" rx="1" fill="#f1f5f9" stroke="none" stroke-width="0.9"/>
+    <circle cx="7" cy="8" r="1.6" fill="#7b8899" stroke="none"/>
+    <circle cx="13" cy="8" r="1.6" fill="#7b8899" stroke="none"/>
+    <circle cx="19" cy="8" r="1.6" fill="#7b8899" stroke="none"/>
+    <rect x="29" y="5" width="93" height="6" rx="3" fill="#ffffff" stroke="#c7d2df" stroke-width="0.9"/>
+    <rect x="137" y="3" width="13" height="10" rx="3" fill="#176bc0" stroke="none" stroke-width="0.9"/>
+    <path d="M140 6h7M140 9h4" fill="none" stroke="#ffffff" stroke-width="1.1"/>
+    <path d="M0 16h158" fill="none" stroke="#c7d2df" stroke-width="1"/>
+    <rect x="8" y="23" width="43" height="23" rx="3" fill="#dceeff" stroke="#176bc0" stroke-width="0.9"/>
+    <path d="M26.5 29.5l8 5-8 5Z" fill="#176bc0" stroke="none" stroke-width="1"/>
+    <rect x="7" y="22" width="14" height="14" rx="3" fill="#176bc0" stroke="none" stroke-width="0.9"/>
+    <path d="M10 29l3 3 5-7" fill="none" stroke="#ffffff" stroke-width="1.5"/>
+    <rect x="8" y="50" width="30" height="3" rx="1" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+    <rect x="57" y="23" width="43" height="23" rx="3" fill="#dceeff" stroke="#176bc0" stroke-width="0.9"/>
+    <path d="M75.5 29.5l8 5-8 5Z" fill="#176bc0" stroke="none" stroke-width="1"/>
+    <rect x="56" y="22" width="14" height="14" rx="3" fill="#176bc0" stroke="none" stroke-width="0.9"/>
+    <path d="M59 29l3 3 5-7" fill="none" stroke="#ffffff" stroke-width="1.5"/>
+    <rect x="57" y="50" width="34" height="3" rx="1" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+    <rect x="106" y="23" width="43" height="23" rx="3" fill="#f1f5f9" stroke="#c7d2df" stroke-width="0.9"/>
+    <path d="M124.5 29.5l8 5-8 5Z" fill="#7b8899" stroke="none" stroke-width="1"/>
+    <rect x="106" y="50" width="38" height="3" rx="1" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+    <rect x="8" y="60" width="43" height="23" rx="3" fill="#f1f5f9" stroke="#c7d2df" stroke-width="0.9"/>
+    <path d="M26.5 66.5l8 5-8 5Z" fill="#7b8899" stroke="none" stroke-width="1"/>
+    <rect x="8" y="87" width="30" height="3" rx="1" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+    <rect x="57" y="60" width="43" height="23" rx="3" fill="#dceeff" stroke="#176bc0" stroke-width="0.9"/>
+    <path d="M75.5 66.5l8 5-8 5Z" fill="#176bc0" stroke="none" stroke-width="1"/>
+    <rect x="56" y="59" width="14" height="14" rx="3" fill="#176bc0" stroke="none" stroke-width="0.9"/>
+    <path d="M59 66l3 3 5-7" fill="none" stroke="#ffffff" stroke-width="1.5"/>
+    <rect x="57" y="87" width="34" height="3" rx="1" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+    <rect x="106" y="60" width="43" height="23" rx="3" fill="#f1f5f9" stroke="#c7d2df" stroke-width="0.9"/>
+    <path d="M124.5 66.5l8 5-8 5Z" fill="#7b8899" stroke="none" stroke-width="1"/>
+    <rect x="106" y="87" width="38" height="3" rx="1" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+    <circle cx="82" cy="57" r="23" fill="#ffffff" stroke="#be550b"/>
+    <rect x="73" y="45" width="6" height="24" rx="2" fill="#be550b" stroke="none" stroke-width="0.9"/>
+    <rect x="85" y="45" width="6" height="24" rx="2" fill="#be550b" stroke="none" stroke-width="0.9"/>
+  </g>
+  <text x="390" y="151">21 removed</text>
+  <text x="390" y="176" class="code">Batch interrupted</text>
+  <g transform="matrix(.98 .2254 -.49 .6762 596 15)">
+    <path d="M0 100h158l2 3H2Z M158 0l2 3v100l-2-3Z" fill="#f1f5f9" stroke="#7b8899" stroke-width="0.9"/>
+    <rect x="0" y="0" width="158" height="100" rx="1" fill="#ffffff" stroke="#7b8899" stroke-width="0.9"/>
+    <rect x="1" y="1" width="156" height="14" rx="1" fill="#f1f5f9" stroke="none" stroke-width="0.9"/>
+    <circle cx="7" cy="8" r="1.6" fill="#7b8899" stroke="none"/>
+    <circle cx="13" cy="8" r="1.6" fill="#7b8899" stroke="none"/>
+    <circle cx="19" cy="8" r="1.6" fill="#7b8899" stroke="none"/>
+    <rect x="29" y="5" width="93" height="6" rx="3" fill="#ffffff" stroke="#c7d2df" stroke-width="0.9"/>
+    <rect x="137" y="3" width="13" height="10" rx="3" fill="#176bc0" stroke="none" stroke-width="0.9"/>
+    <path d="M140 6h7M140 9h4" fill="none" stroke="#ffffff" stroke-width="1.1"/>
+    <path d="M0 16h158" fill="none" stroke="#c7d2df" stroke-width="1"/>
+    <rect x="8" y="23" width="43" height="23" rx="3" fill="#dceeff" stroke="#176bc0" stroke-width="0.9"/>
+    <path d="M26.5 29.5l8 5-8 5Z" fill="#176bc0" stroke="none" stroke-width="1"/>
+    <rect x="7" y="22" width="14" height="14" rx="3" fill="#176bc0" stroke="none" stroke-width="0.9"/>
+    <path d="M10 29l3 3 5-7" fill="none" stroke="#ffffff" stroke-width="1.5"/>
+    <rect x="8" y="50" width="30" height="3" rx="1" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+    <rect x="57" y="23" width="43" height="23" rx="3" fill="#dceeff" stroke="#176bc0" stroke-width="0.9"/>
+    <path d="M75.5 29.5l8 5-8 5Z" fill="#176bc0" stroke="none" stroke-width="1"/>
+    <rect x="56" y="22" width="14" height="14" rx="3" fill="#176bc0" stroke="none" stroke-width="0.9"/>
+    <path d="M59 29l3 3 5-7" fill="none" stroke="#ffffff" stroke-width="1.5"/>
+    <rect x="57" y="50" width="34" height="3" rx="1" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+    <rect x="106" y="23" width="43" height="23" rx="3" fill="#f1f5f9" stroke="#c7d2df" stroke-width="0.9"/>
+    <path d="M124.5 29.5l8 5-8 5Z" fill="#7b8899" stroke="none" stroke-width="1"/>
+    <rect x="106" y="50" width="38" height="3" rx="1" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+    <rect x="8" y="60" width="43" height="23" rx="3" fill="#f1f5f9" stroke="#c7d2df" stroke-width="0.9"/>
+    <path d="M26.5 66.5l8 5-8 5Z" fill="#7b8899" stroke="none" stroke-width="1"/>
+    <rect x="8" y="87" width="30" height="3" rx="1" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+    <rect x="57" y="60" width="43" height="23" rx="3" fill="#dceeff" stroke="#176bc0" stroke-width="0.9"/>
+    <path d="M75.5 66.5l8 5-8 5Z" fill="#176bc0" stroke="none" stroke-width="1"/>
+    <rect x="56" y="59" width="14" height="14" rx="3" fill="#176bc0" stroke="none" stroke-width="0.9"/>
+    <path d="M59 66l3 3 5-7" fill="none" stroke="#ffffff" stroke-width="1.5"/>
+    <rect x="57" y="87" width="34" height="3" rx="1" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+    <rect x="106" y="60" width="43" height="23" rx="3" fill="#f1f5f9" stroke="#c7d2df" stroke-width="0.9"/>
+    <path d="M124.5 66.5l8 5-8 5Z" fill="#7b8899" stroke="none" stroke-width="1"/>
+    <rect x="106" y="87" width="38" height="3" rx="1" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+    <circle cx="82" cy="57" r="23" fill="#ffffff" stroke="#be550b"/>
+    <path d="M72 51a12 12 0 1 1-1 11m0-18 1 8 8-1" fill="none" stroke="#be550b" stroke-width="2"/>
+  </g>
+  <text x="650" y="151">43 still selected</text>
+  <text x="650" y="176" class="code">Review before retrying</text>
+</svg>

@@ -1,6 +1,6 @@
 # YT Cleanup guide
 
-[Download and install](../README.md#install) · [Remove videos](#clear-out-watched-videos) · [Restore videos](#restore-removed-videos) · [Filter by channel](#filter-by-channel) · [Filter by date](#track-new-saves-and-filter-by-date)
+[Download and install](../README.md#install) · [Remove videos](#clear-out-watched-videos) · [Restore videos](#restore-removed-videos) · [Filter by channel](#filter-by-channel) · [Filter by date](#track-new-saves-and-filter-by-date) · [How it works](how-it-works.md)
 
 ## Install from GitHub
 
@@ -98,6 +98,8 @@ History starts with version 1.3. It records each confirmed removal made in YT Cl
 - A menu that stays closed is distinct from a menu with an unrecognized label. YT Cleanup skips hidden menu copies. If the batch stops, check YouTube for open dialogs or other extensions changing the menu, then refresh to verify the remaining videos. English menus are best supported.
 
 ## How it works
+
+[See how each feature works, with diagrams and links to the code.](how-it-works.md)
 
 The [YouTube Data API does not support Watch Later](https://developers.google.com/youtube/data/revision_history). YT Cleanup reads the signed-in playlist page and uses the same [Remove from Watch Later action](https://support.google.com/youtube/answer/56101) offered in each video’s menu. It verifies that the selected ID disappears and the displayed row count decreases. Refresh to confirm the change persisted on YouTube.
 
