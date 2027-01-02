@@ -3,24 +3,84 @@ import {videoURL} from './library.js';
 // One key per confirmed removal keeps repeat removals and concurrent windows
 // independent. The save-date tracker only touches its own keys.
 const prefix = 'ytcleanup.removal.';
+const pendingPrefix = 'ytcleanup.pending.';
 const temporary = new Map();
 
 async function storedEntries(owner) {
   const data = await chrome.storage.local.get(null);
-  return Object.entries(data).filter(([key, entry]) => key.startsWith(prefix) && entry?.owner === owner);
+  return Object.entries(data).filter(([key, entry]) =>
+    (key.startsWith(prefix) || key.startsWith(pendingPrefix)) && entry?.owner === owner);
 }
 
-export async function recordRemoval(owner, {id, title, channel, duration}) {
-  const entry = {owner, id, title, channel, duration, removedAt:Date.now()};
-  try {
-    await chrome.storage.local.set({[prefix + crypto.randomUUID()]:entry});
-    return true;
-  } catch {
-    // Keep a recovery link available for export if local storage fills up.
-    if (!temporary.has(owner)) temporary.set(owner, []);
-    temporary.get(owner).push(entry);
-    return false;
+const makeEntry = (owner, {id, title, channel, duration}) =>
+  ({owner, id, title, channel, duration, removedAt:Date.now()});
+
+// Keep a recovery link available for export if local storage fills up.
+function keepTemporary(entry) {
+  if (!temporary.has(entry.owner)) temporary.set(entry.owner, []);
+  temporary.get(entry.owner).push(entry);
+}
+
+// Save the details before YouTube is asked to remove a video. If its reply
+// never arrives, the next scan can still tell whether the video has gone.
+export async function beginRemoval(owner, item) {
+  const entry = makeEntry(owner, item);
+  const id = crypto.randomUUID();
+  const draft = {...entry, unconfirmed:true};
+  let stored = true;
+  try { await chrome.storage.local.set({[pendingPrefix + id]:draft}); }
+  catch { stored = false; }
+  const discard = async () => {
+    // A leftover draft is checked against the playlist on the next scan.
+    if (stored) await chrome.storage.local.remove(pendingPrefix + id).catch(() => {});
+  };
+  return {
+    discard,
+    async confirm() {
+      try { await chrome.storage.local.set({[prefix + id]:entry}); }
+      catch {
+        if (!stored) keepTemporary(entry);
+        return stored;
+      }
+      await discard();
+      return true;
+    },
+    keep() {
+      if (!stored) keepTemporary(draft);
+      return stored;
+    }
+  };
+}
+
+// Compare unconfirmed removals with a fresh scan. A video still in the list
+// was not removed. Only a complete scan can show that one has gone.
+export async function settleRemovals(owner, present, complete) {
+  let settled = 0;
+  const data = await chrome.storage.local.get(null);
+  const confirmed = {};
+  const finished = [];
+  for (const [key, entry] of Object.entries(data)) {
+    if (!key.startsWith(pendingPrefix) || entry?.owner !== owner) continue;
+    if (!present.has(entry.id)) {
+      if (!complete) continue;
+      const {unconfirmed, ...record} = entry;
+      confirmed[prefix + key.slice(pendingPrefix.length)] = record;
+      settled++;
+    }
+    finished.push(key);
   }
+  // Write the history first. A repeat after a failure uses the same keys.
+  if (settled) await chrome.storage.local.set(confirmed);
+  if (finished.length) await chrome.storage.local.remove(finished);
+  const kept = (temporary.get(owner) || []).filter(entry => !entry.unconfirmed || !present.has(entry.id));
+  for (const entry of kept) {
+    if (!entry.unconfirmed || !complete) continue;
+    delete entry.unconfirmed;
+    settled++;
+  }
+  if (kept.length) temporary.set(owner, kept);
+  else temporary.delete(owner);
+  return settled;
 }
 
 async function clearHistory(owner) {
@@ -42,7 +102,8 @@ function historyRow(entry) {
   row.querySelector('img').src = 'https://i.ytimg.com/vi/' + entry.id + '/hqdefault.jpg';
   row.querySelector('.historyDuration').textContent = entry.duration;
   row.querySelector('.historyTitle').textContent = entry.title;
-  row.querySelector('.historyMeta').textContent = [entry.channel,time.format(entry.removedAt)].filter(Boolean).join(' · ');
+  row.querySelector('.historyMeta').textContent = [entry.channel,time.format(entry.removedAt),
+    entry.unconfirmed && 'Removal not confirmed'].filter(Boolean).join(' · ');
   return row;
 }
 
@@ -200,7 +261,7 @@ export function setupHistory(context, download, restore) {
     if (request !== version) return;
     const session = temporary.get(owner) || [];
     if (session.length) $('historyWarning').textContent = 'Some links are only in this window. Save links before closing it.';
-    entries = stored.concat(session).sort((a,b)=>b.removedAt-a.removedAt);
+    entries = stored.concat(session).filter(entry => !entry.unconfirmed || !current.has(entry.id)).sort((a,b)=>b.removedAt-a.removedAt);
     render();
   }
 

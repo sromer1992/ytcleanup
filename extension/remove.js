@@ -108,7 +108,7 @@
       }
       await wait(120);
     }
-    return fail('YouTube did not confirm the removal. Refresh to check your playlist.');
+    return { ...fail('YouTube did not confirm the removal. Refresh to check your playlist.'), uncertain: true };
   }
 
   let busy = false;

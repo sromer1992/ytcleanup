@@ -286,6 +286,47 @@ function fixture(ids, mode) {
       assert.equal(await $('[data-filter=all]').evaluate(el=>getComputedStyle(el).backgroundColor),
         theme === 'dark' ? 'rgb(241, 241, 241)' : 'rgb(15, 15, 15)');
     }
+    async function exerciseUnclearRemoval() {
+      ids = [0,1,2,3,4];
+      await $('#refresh').click();
+      await waitForCards(5);
+      const tab = ctx.pages().find(p => p.url() === watchLater);
+      // Another row arrives as the video goes, so the row count never drops.
+      await tab.evaluate(extra => {
+        const list = document.querySelector('ytd-playlist-video-list-renderer');
+        new MutationObserver((changes, observer) => {
+          if (!changes.some(change => change.removedNodes.length)) return;
+          observer.disconnect();
+          const row = list.querySelector('[data-video]').cloneNode(true);
+          row.dataset.video = extra;
+          for (const a of row.querySelectorAll('a')) a.setAttribute('href',a.getAttribute('href').replace(/test_\d+/,extra));
+          list.append(row);
+        }).observe(list,{childList:true});
+      },videoId(500));
+      const before = clicks.length;
+      await $('#sort').selectOption('original');
+      await $('.pick').first().click();
+      await $('#review').click();
+      await $('#remove').click();
+      await $('#noticeText').filter({hasText:'it will be in History after you refresh'}).waitFor({timeout:20000});
+      assert.deepEqual(clicks.slice(before),[videoId(0)]);
+      await $('#refresh').click();
+      await waitForCards(4);
+      assert.match(await $('#noticeText').innerText(),/^1 video from an interrupted removal has left Watch Later/);
+      await $('#noticeHistory').click();
+      await $('.historyRow[data-id="'+videoId(0)+'"] .restoreVideo').first().waitFor();
+      await $('#closeHistory').click();
+      assert.deepEqual(Object.keys(await tracked()).filter(key=>key.startsWith('ytcleanup.pending.')),[]);
+      // exerciseRestore starts from an empty playlist.
+      await ui.evaluate(async () => {
+        const keys = Object.keys(await chrome.storage.local.get(null)).filter(key=>key.startsWith('ytcleanup.removal.'));
+        await chrome.storage.local.remove(keys);
+      });
+      ids = [];
+      await $('#refresh').click();
+      await ui.getByText('Your Watch Later is empty').waitFor();
+      console.log('PASS unclear removal reaches History after a refresh');
+    }
     async function exerciseRestore() {
       const tab = ctx.pages().find(p => p.url() === watchLater);
       const before = ids.slice();
@@ -865,6 +906,7 @@ function fixture(ids, mode) {
     await $('#refresh').click();
     await ui.getByText('Your Watch Later is empty').waitFor();
     console.log('PASS empty playlist message');
+    await exerciseUnclearRemoval();
     await exerciseRestore();
     assert.deepEqual(errors,[]);
   } catch (e) {
