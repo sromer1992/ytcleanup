@@ -246,23 +246,73 @@
     </div>
   </dialog>
   <dialog id="about" aria-labelledby="aboutTitle">
-    <h2 id="aboutTitle">Using YT Cleanup</h2>
-    <p>Open <strong>History</strong> and choose <strong>Restore</strong> beside a video, or tick several and choose <strong>Restore selected</strong>. Selections carry across searches. The playlist reloads in the background to verify each save. Click a title to open it on YouTube.</p>
-    <p>After you confirm a removal, YT Cleanup switches to the YouTube tab. Keep it visible until the batch finishes. Use <strong>Stop after this video</strong> in that tab to end the batch early. Refresh in YT Cleanup reloads your playlist and clears your selection.</p>
-    <h3>Playback progress</h3>
-    <p>Watched means YouTube shows 100%. No progress means there’s no recorded progress visible. History settings or a delayed update can hide previous plays.</p>
-    <p>Click a playback label or select several videos and choose <strong>Mark as not watched</strong>. This hides their progress in YT Cleanup on this device and leaves YouTube history alone. Click <strong>Not watched</strong> on a card to restore its YouTube progress.</p>
-    <h3>Channels and dates</h3>
-    <p>Click a channel name to see its videos, or open the channel filter to choose several. Date added uses saves observed in this Chrome profile. Open Date added to pause tracking, clear dates or import older dates from a Watch Later CSV.</p>
-    <p>Newest added and Oldest added use YouTube’s sort order, including videos with unknown dates. YT Cleanup asks before changing your playlist’s sort setting. The known-date options sort locally and put videos without dates last.</p>
-    <h3>Selecting videos</h3>
-    <p>Click a thumbnail to select it. Use the title or play button to open a video. Select all includes every match, even below the fold. Selections stay checked across filters.</p>
-    <div class="shortcut"><span>Search</span><kbd>/</kbd></div>
-    <div class="shortcut"><span>Choose a range</span><kbd>Shift + click</kbd></div>
-    <div class="shortcut"><span>Select all matches</span><kbd>Ctrl / ⌘ + A</kbd></div>
-    <div class="shortcut"><span>Clear selection</span><kbd>Esc</kbd></div>
+    <form method="dialog" class="helpHeading">
+      <h2 id="aboutTitle">How to use YT Cleanup</h2>
+      <button class="icon" aria-label="Close help" autofocus><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+    </form>
+    <div class="helpTopics">
+      <details open>
+        <summary><svg aria-hidden="true"><use href="#i-down"/></svg>Remove videos</summary>
+        <div>
+          <ol>
+            <li>Click the thumbnails of the videos you want to remove.</li>
+            <li>Click <strong>Remove selected</strong>, check the list and confirm.</li>
+            <li>Keep the YouTube tab visible until it’s done. To finish early, click <strong>Stop after this video</strong> in that tab. The rest stay selected.</li>
+          </ol>
+          <p>Videos stay selected when you search or filter, even if you can’t see them. <strong>Refresh</strong> clears your selection.</p>
+        </div>
+      </details>
+      <details>
+        <summary><svg aria-hidden="true"><use href="#i-down"/></svg>Restore a video you removed</summary>
+        <div>
+          <p>Open <strong>History</strong> and click <strong>Restore</strong> next to the video. To restore several, tick them and click <strong>Restore selected</strong>.</p>
+        </div>
+      </details>
+      <details>
+        <summary><svg aria-hidden="true"><use href="#i-down"/></svg>Find videos to clean up</summary>
+        <div>
+          <dl>
+            <div><dt>One channel</dt><dd>Click the channel name under a video</dd></div>
+            <div><dt>Several channels</dt><dd>Click <strong>All channels</strong> and tick the ones you want</dd></div>
+            <div><dt>Finished videos</dt><dd>Click <strong>Watched</strong>, then <strong>Select all matches</strong></dd></div>
+            <div><dt>Oldest saves</dt><dd>Click <strong>Playlist order</strong> and choose <strong>Oldest added</strong></dd></div>
+          </dl>
+          <p><strong>Newest added</strong> and <strong>Oldest added</strong> may need to change the order on YouTube too. YT Cleanup asks you first.</p>
+        </div>
+      </details>
+      <details>
+        <summary><svg aria-hidden="true"><use href="#i-down"/></svg>What the watched labels mean</summary>
+        <div>
+          <dl>
+            <div><dt>Watched</dt><dd>YouTube shows the video as 100% played</dd></div>
+            <div><dt>No progress</dt><dd>YouTube shows no progress, but you may still have played it</dd></div>
+            <div><dt>Not watched</dt><dd>You marked it as not watched here</dd></div>
+          </dl>
+          <p>Click a label to mark that video as not watched. Click <strong>Not watched</strong> to undo it. Your YouTube history doesn’t change.</p>
+        </div>
+      </details>
+      <details>
+        <summary><svg aria-hidden="true"><use href="#i-down"/></svg>Why some dates are missing</summary>
+        <div>
+          <p>YouTube doesn’t share the day you saved a video. YT Cleanup records it when you save one in this Chrome profile, so older saves and saves from your phone can show no date.</p>
+          <p>To fill in older dates, click <strong>Date added</strong> and import your list from Google Takeout. You can also turn off tracking there.</p>
+        </div>
+      </details>
+      <details>
+        <summary><svg aria-hidden="true"><use href="#i-down"/></svg>Some videos didn’t load</summary>
+        <div>
+          <p>Scroll to the bottom of the YouTube tab, then click <strong>Check again</strong> in YT Cleanup.</p>
+        </div>
+      </details>
+    </div>
+    <h3>Shortcuts</h3>
+    <dl class="shortcuts">
+      <div><dt>Search</dt><dd><kbd>/</kbd></dd></div>
+      <div><dt>Select all</dt><dd><kbd>Ctrl / ⌘ + A</kbd></dd></div>
+      <div><dt>Select a range</dt><dd><kbd>Shift + click</kbd></dd></div>
+      <div><dt>Clear selection</dt><dd><kbd>Esc</kbd></dd></div>
+    </dl>
     <p class="iconCredit">Icon adapted from <a href="https://lucide.dev/icons/list-video" target="_blank" rel="noopener noreferrer">List Video</a> by Lucide Icons and Contributors · <a href="icons/lucide-LICENSE.txt" target="_blank" rel="noopener noreferrer">ISC licence</a></p>
-    <form method="dialog" class="dialogButtons"><button class="secondary">Got it</button></form>
   </dialog>
   <template id="card">
     <article>
