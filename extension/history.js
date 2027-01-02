@@ -1,19 +1,58 @@
-import {videoURL} from './library.js';
+import {validVideoId, videoURL} from './library.js';
 
 // One key per confirmed removal keeps repeat removals and concurrent windows
 // independent. The save-date tracker only touches its own keys.
 const prefix = 'ytcleanup.removal.';
+const scoped = prefix + 'v2:';
+const ownerPrefix = owner => scoped + encodeURIComponent(owner) + ':';
 const temporary = new Map();
+const limit = 8 * 1024 * 1024;
+let cachedStore;
+let legacyKeys;
+
+// Chrome versions without getKeys need one initial enumeration per window.
+// Keep only key names, and reflect writes and clears in other windows.
+async function keys(store) {
+  if (store.getKeys) return store.getKeys();
+  if (store !== cachedStore || !legacyKeys) {
+    cachedStore = store;
+    legacyKeys = new Set();
+    store.onChanged?.addListener(changes => {
+      if (store !== cachedStore || !legacyKeys) return;
+      for (const [key, change] of Object.entries(changes)) {
+        if (change.newValue === undefined) legacyKeys.delete(key);
+        else legacyKeys.add(key);
+      }
+    });
+    try { legacyKeys = new Set(Object.keys(await store.get(null))); }
+    catch (error) { legacyKeys = null; throw error; }
+  }
+  return [...legacyKeys];
+}
 
 async function storedEntries(owner) {
-  const data = await chrome.storage.local.get(null);
+  const store = chrome.storage.local;
+  const scope = ownerPrefix(owner);
+  const names = (await keys(store)).filter(key => key.startsWith(scope) ||
+    (key.startsWith(prefix) && !key.startsWith(scoped)));
+  if (!names.length) return [];
+  const data = await store.get(names);
   return Object.entries(data).filter(([key, entry]) => key.startsWith(prefix) && entry?.owner === owner);
 }
 
 export async function recordRemoval(owner, {id, title, channel, duration}) {
+  if (!validVideoId(id)) return false;
   const entry = {owner, id, title, channel, duration, removedAt:Date.now()};
   try {
-    await chrome.storage.local.set({[prefix + crypto.randomUUID()]:entry});
+    const store = chrome.storage.local;
+    const name = ownerPrefix(owner) + crypto.randomUUID();
+    // Keep space for date tracking. Never auto-delete an older recovery link.
+    if (store.getBytesInUse) {
+      const size = new TextEncoder().encode(name + JSON.stringify(entry)).byteLength;
+      if (await store.getBytesInUse(null) + size > limit) throw new Error('History space exhausted.');
+    }
+    await store.set({[name]:entry});
+    if (cachedStore === store) legacyKeys?.add(name);
     return true;
   } catch {
     // Keep a recovery link available for export if local storage fills up.
@@ -23,15 +62,35 @@ export async function recordRemoval(owner, {id, title, channel, duration}) {
   }
 }
 
-async function clearHistory(owner) {
+export async function clearHistory(owner) {
   const records = await storedEntries(owner);
   if (records.length) await chrome.storage.local.remove(records.map(([key]) => key));
+  if (cachedStore === chrome.storage.local) for (const [key] of records) legacyKeys?.delete(key);
   temporary.delete(owner);
+}
+
+export async function readHistory(owner) {
+  const records = await storedEntries(owner);
+  const entries = [];
+  for (const [,item] of records) {
+    if (!validVideoId(item.id)) continue;
+    // An invalid timestamp must not hide a usable recovery link.
+    entries.push({
+      id:item.id,
+      title:typeof item.title === 'string' && item.title || 'Video ' + item.id,
+      channel:typeof item.channel === 'string' ? item.channel : '',
+      duration:typeof item.duration === 'string' ? item.duration : '',
+      removedAt:Number.isSafeInteger(item.removedAt) && item.removedAt > 0 &&
+        item.removedAt <= 8.64e15 ? item.removedAt : null
+    });
+  }
+  return {entries, skipped:records.length - entries.length};
 }
 
 const $ = id => document.getElementById(id);
 const day = new Intl.DateTimeFormat(undefined, {dateStyle:'long'});
 const time = new Intl.DateTimeFormat(undefined, {timeStyle:'short'});
+const dayLabel = entry => entry.removedAt ? day.format(entry.removedAt) : 'Date unavailable';
 
 function historyRow(entry) {
   const row = $('historyItem').content.firstElementChild.cloneNode(true);
@@ -39,10 +98,12 @@ function historyRow(entry) {
   row.querySelector('a').href = videoURL(entry.id);
   row.querySelector('input').setAttribute('aria-label', 'Select ' + entry.title + ' for restore');
   row.querySelector('.restoreVideo').setAttribute('aria-label', 'Restore ' + entry.title + ' to Watch Later');
-  row.querySelector('img').src = 'https://i.ytimg.com/vi/' + entry.id + '/hqdefault.jpg';
+  const image = row.querySelector('img');
+  image.onerror = () => { image.hidden = true; };
+  image.src = 'https://i.ytimg.com/vi/' + entry.id + '/hqdefault.jpg';
   row.querySelector('.historyDuration').textContent = entry.duration;
   row.querySelector('.historyTitle').textContent = entry.title;
-  row.querySelector('.historyMeta').textContent = [entry.channel,time.format(entry.removedAt)].filter(Boolean).join(' · ');
+  row.querySelector('.historyMeta').textContent = [entry.channel,entry.removedAt && time.format(entry.removedAt)].filter(Boolean).join(' · ');
   return row;
 }
 
@@ -58,8 +119,11 @@ export function setupHistory(context, download, restore) {
   let pending = null;
   let owner, current, entries, matches, end;
   let version = 0;
+  let searchTimer;
+  status.tabIndex = -1;
 
   function updateButtons() {
+    const previous = document.activeElement;
     const visible = [...selected].filter(id => eligible.has(id)).length;
     const hidden = selected.size - visible;
     $('historyTools').hidden = !eligible.size && !selected.size;
@@ -84,6 +148,9 @@ export function setupHistory(context, download, restore) {
       button.disabled = !!pending || button.hidden;
       button.querySelector('span').textContent = pending?.has(id) ? 'Restoring…' : 'Restore';
       row.querySelector('.returned').hidden = !button.hidden;
+    }
+    if (dialog.open && dialog.contains(previous) && previous.closest(':disabled, [hidden]')) {
+      (pending ? status : search).focus({preventScroll:true});
     }
   }
 
@@ -112,11 +179,12 @@ export function setupHistory(context, download, restore) {
   async function startRestore(ids) {
     if (pending || !ids.length) return;
     const request = version;
+    const previous = document.activeElement;
     pending = new Set(ids);
-    updateButtons();
     status.classList.remove('warn');
     status.textContent = ids.length === 1 ? 'Adding to Watch Later…' :
       'Adding ' + ids.length.toLocaleString() + ' videos to Watch Later…';
+    updateButtons();
     try {
       const result = await restore(ids, owner, () => {
         if (request === version) status.textContent = 'Checking your updated Watch Later playlist…';
@@ -137,15 +205,23 @@ export function setupHistory(context, download, restore) {
       }
     } finally {
       pending = null;
-      if (request === version) updateButtons();
+      if (request === version) {
+        updateButtons();
+        if (document.activeElement === status) {
+          const focus = dialog.contains(previous) && !previous.closest(':disabled, [hidden]') ?
+            previous : list.querySelector('.restoreVideo:enabled:not([hidden])') || search;
+          focus.focus({preventScroll:true});
+        }
+      }
     }
   }
 
   function showMore() {
     const fragment = document.createDocumentFragment();
-    let previous = end ? day.format(matches[end-1].removedAt) : '';
+    const focused = document.activeElement === $('historyMore');
+    let previous = end ? dayLabel(matches[end-1]) : '';
     for (const item of matches.slice(end, end+60)) {
-      const date = day.format(item.removedAt);
+      const date = dayLabel(item);
       if (date !== previous) {
         const heading = document.createElement('h3');
         heading.textContent = date;
@@ -155,12 +231,16 @@ export function setupHistory(context, download, restore) {
       fragment.append(historyRow(item));
       end++;
     }
+    const firstLink = focused && fragment.querySelector('a');
     list.insertBefore(fragment,$('historyMore'));
     $('historyMore').hidden = end === matches.length;
     updateButtons();
+    if (firstLink) firstLink.focus();
   }
 
   function render() {
+    clearTimeout(searchTimer);
+    searchTimer = null;
     const words = search.value.trim().toLocaleLowerCase().split(/\s+/);
     matches = entries.filter(item => {
       const text = (item.title+' '+item.channel+' '+item.id).toLocaleLowerCase();
@@ -192,14 +272,17 @@ export function setupHistory(context, download, restore) {
     dialog.showModal();
     let stored = [];
     try {
-      stored = (await storedEntries(owner)).map(([,entry]) => entry);
+      const data = await readHistory(owner);
+      if (request !== version) return;
+      stored = data.entries;
+      if (data.skipped) $('historyWarning').textContent = 'Some damaged entries could not be displayed.';
     } catch {
       if (request !== version) return;
       $('historyWarning').textContent = 'Could not read local history. Close and reopen this window to try again.';
     }
     if (request !== version) return;
     const session = temporary.get(owner) || [];
-    if (session.length) $('historyWarning').textContent = 'Some links are only in this window. Save links before closing it.';
+    if (session.length) $('historyWarning').textContent += ' Some links are only in this window. Save links before closing it.';
     entries = stored.concat(session).sort((a,b)=>b.removedAt-a.removedAt);
     render();
   }
@@ -209,10 +292,18 @@ export function setupHistory(context, download, restore) {
   dialog.onclose = () => {
     if (dialog.open) return;
     version++;
+    clearTimeout(searchTimer);
+    searchTimer = null;
     entries = matches = current = null;
     list.replaceChildren($('historyMore'));
   };
-  search.oninput = render;
+  search.oninput = () => {
+    if (entries.length <= 120) return render();
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(render, 125);
+  };
+  // Never export, restore or select against the previous search results.
+  search.onblur = () => { if (searchTimer) render(); };
   $('historyMore').onclick = showMore;
   $('historyExport').onclick = () => download(matches, 'YT Cleanup - Removals');
   $('historyClear').onclick = () => confirm.showModal();
@@ -233,6 +324,7 @@ export function setupHistory(context, download, restore) {
     } finally {
       $('eraseHistory').disabled = $('cancelErase').disabled = false;
       confirm.close();
+      if (dialog.open) search.focus();
     }
   };
   confirm.oncancel = event => { if ($('eraseHistory').disabled) event.preventDefault(); };

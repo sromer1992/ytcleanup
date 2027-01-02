@@ -4,9 +4,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const https = require('node:https');
-const {execFileSync} = require('node:child_process');
+const python = require('./python.cjs');
 const {chromium} = require('playwright');
 const project = path.join(__dirname, '..');
+const previews = path.join(project,'dist','previews');
+if (process.env.PREVIEW) fs.mkdirSync(previews,{recursive:true});
 const posters = require('./posters.cjs');
 const progress = [42,0,100,76,0,100,33,0,83,100,0,21];
 const times = ['18:42','12:06','24:31','9:15','1:02:39','16:02','28:46','11:51','15:28','8:32','22:30','17:09'];
@@ -17,7 +19,7 @@ const edit = 'https://www.youtube.com/youtubei/v1/browse/edit_playlist';
 // Optional inert extraction. Only the allowlisted menu markup reaches the
 // fixture. No saved scripts, video identities or other resources are used.
 const dropdown = process.env.SAVED_PLAYLIST
-  ? execFileSync('python',[path.join(__dirname,'menu_fixture.py'),process.env.SAVED_PLAYLIST],{encoding:'utf8'})
+  ? python(['-B',path.join(__dirname,'menu_fixture.py'),process.env.SAVED_PLAYLIST])
   : `<tp-yt-iron-dropdown aria-hidden="true" style="display:none">
       <ytd-menu-popup-renderer role="menu"><tp-yt-paper-listbox>
       <tp-yt-paper-item>Save to playlist</tp-yt-paper-item>
@@ -31,15 +33,9 @@ const dropdown = process.env.SAVED_PLAYLIST
 // CDP's fulfill() can skip webRequest. Use a disposable, loopback-only
 // HTTPS origin for the mock POSTs to exercise the real Chrome event path.
 async function localEndpoint() {
-  const pem = process.platform === 'win32' ? execFileSync('pwsh', ['-NoProfile','-Command', `
-    $rsa = [Security.Cryptography.RSA]::Create(2048)
-    $req = [Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=localhost',$rsa,'SHA256',[Security.Cryptography.RSASignaturePadding]::Pkcs1)
-    $cert = $req.CreateSelfSigned([DateTimeOffset]::Now.AddDays(-1),[DateTimeOffset]::Now.AddDays(1))
-    $cert.ExportCertificatePem()
-    $rsa.ExportPkcs8PrivateKeyPem()
-  `]) : execFileSync('openssl', ['req','-x509','-newkey','rsa:2048','-nodes',
-    '-subj','/CN=localhost','-days','1','-keyout','-','-out','-'], {stdio:['ignore','pipe','pipe']});
-  const server = https.createServer({key:pem, cert:pem}, (req, res) => {
+  const {private: key, cert} = await require('selfsigned').generate(
+    [{name:'commonName',value:'localhost'}], {keySize:2048, algorithm:'sha256'});
+  const server = https.createServer({key,cert}, (req, res) => {
     req.resume();
     if (req.method !== 'POST' || !req.url.startsWith(new URL(edit).pathname)) {
       res.destroy();
@@ -85,6 +81,12 @@ function row(index) {
 }
 
 function fixture(ids, mode) {
+  const pageSize = mode === 'stalled' ? 100 : 6;
+  const pages = [];
+  const batchSize = mode === 'stalled' ? pageSize : ids.length;
+  for (let i = pageSize; i < ids.length; i += batchSize) {
+    pages.push(ids.slice(i, i + batchSize).map(row).join(''));
+  }
   const gap = mode === 'hidden' ? 23 : mode === 'partial' ? 1 : 0;
   const body = mode === 'signedOut' ? '<ytd-masthead><a href="/signin">Sign in</a></ytd-masthead>' :
     `<ytd-browse page-subtype="playlist">
@@ -102,12 +104,13 @@ function fixture(ids, mode) {
           <tp-yt-paper-item>Date added (oldest)</tp-yt-paper-item>
         </tp-yt-paper-listbox>
       </yt-dropdown-menu></yt-sort-filter-sub-menu-renderer>
-      <ytd-playlist-video-list-renderer>${ids.slice(0,6).map(row).join('')}
-        ${ids.length > 6 ? '<ytd-continuation-item-renderer>More</ytd-continuation-item-renderer>' : ''}
+      <ytd-playlist-video-list-renderer>${ids.slice(0,pageSize).map(row).join('')}
+        ${ids.length > pageSize ? '<ytd-continuation-item-renderer>More</ytd-continuation-item-renderer>' : ''}
       </ytd-playlist-video-list-renderer>
       <div id="recommendations">${row(999)}</div>
     </ytd-browse>`;
   return `<!DOCTYPE html><html dark><meta charset="utf-8"><style>ytd-playlist-video-renderer,yt-lockup-view-model{display:block;height:180px}
+      ${mode === 'stalled' ? 'ytd-playlist-video-list-renderer{display:block;max-height:530px;overflow-y:auto;overflow-anchor:none}' : ''}
       ytd-continuation-item-renderer{display:block;height:80px}
       ytd-menu-popup-renderer,yt-sheet-view-model{display:block;position:fixed;top:35px;left:40px}
       ytd-playlist-video-renderer:nth-child(3n) ytd-thumbnail-overlay-time-status-renderer {display:none}</style>
@@ -125,10 +128,19 @@ function fixture(ids, mode) {
         };
       }
       const more = document.querySelector('ytd-continuation-item-renderer');
+      const pages = ${JSON.stringify(pages)};
+      // Reuse the same sentinel. At 200 rows require a fresh crossing and
+      // a visible document, simulating a stalled background continuation.
+      window.stalls = 0;
       if (more) new IntersectionObserver(([entry], observer) => {
         if (!entry.isIntersecting) return;
-        observer.disconnect();
-        setTimeout(() => {more.outerHTML = ${JSON.stringify(ids.slice(6).map(row).join(''))};}, 100);
+        if (${mode === 'stalled'} && pages.length === 3 && (++window.stalls === 1 || document.hidden)) return;
+        const html = pages.shift();
+        if (!pages.length) observer.disconnect();
+        setTimeout(() => {
+          more.insertAdjacentHTML('beforebegin',html);
+          if (!pages.length) more.remove();
+        },100);
       }).observe(more);
       const popup = document.querySelector('ytd-popup-container tp-yt-iron-dropdown');
       let bound;
@@ -186,7 +198,8 @@ function fixture(ids, mode) {
   const errors = [];
   const clicks = [];
   const sorts = [];
-  let ids = Array.from({length: 12}, (_, i) => i);
+  const preview = process.argv.includes('--store-preview');
+  let ids = Array.from({length: preview ? 8 : 12}, (_, i) => i);
   let mode = '';
   const listen = page => {
     // chrome.tabs.create can start navigation before CDP has attached the
@@ -208,7 +221,7 @@ function fixture(ids, mode) {
         clicks.push(id);
         ids = ids.filter(n => videoId(n) !== id);
       }
-      if (message.type() === 'error') errors.push(text);
+      if (message.type() === 'error') errors.push(text + ' ' + message.location().url);
     });
     page.on('pageerror', e => errors.push(String(e)));
   };
@@ -266,7 +279,7 @@ function fixture(ids, mode) {
     await sendEdit(8,'WL',true);
     await sendEdit(9);
     await sendEdit(9,'WL',false,true);
-    if (process.env.PROBE) console.log(JSON.stringify(await worker.evaluate(()=>[seen,chrome.webRequest.onCompleted.hasListeners(),chrome.runtime.getManifest().version,typeof WLTracker])));
+    if (process.env.PROBE) console.log(JSON.stringify(await worker.evaluate(()=>[chrome.webRequest.onCompleted.hasListeners(),chrome.runtime.getManifest().version,typeof WLTracker])));
     const tracked = () => worker.evaluate(()=>chrome.storage.local.get(null));
     if (process.env.DEBUG_WL) console.log('Tracked',await tracked());
     const pageWait = ctx.waitForEvent('page', p => p.url().includes(id) || p.url() === 'about:blank');
@@ -359,7 +372,7 @@ function fixture(ids, mode) {
       assert.equal(ctx.pages().length,tabs);
       assert.equal(tab.url(),watchLater);
       await $('#historySearch').fill('');
-      if (process.env.PREVIEW) await ui.screenshot({path:path.join(project,'YT Cleanup-restore.png')});
+      if (process.env.PREVIEW) await ui.screenshot({path:path.join(previews,'YT Cleanup-restore.png')});
       await $('#historySearch').fill(videoId(15));
       await $('#historyAll').check();
       await $('#historySearch').fill(videoId(18));
@@ -368,16 +381,16 @@ function fixture(ids, mode) {
       await $('#historySearch').fill('');
       assert.equal(await $('#historySelected').innerText(),'2 selected');
       assert.equal(await pick(14).isDisabled(),true);
-      if (process.env.PREVIEW) await ui.screenshot({path:path.join(project,'YT Cleanup-bulk-restore.png')});
+      if (process.env.PREVIEW) await ui.screenshot({path:path.join(previews,'YT Cleanup-bulk-restore.png')});
       await setYouTubeTheme('light');
       assert.equal(await $('#historyDialog').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
       assert.equal(await $('#historySelected').innerText(),'2 selected');
-      if (process.env.PREVIEW) await ui.screenshot({path:path.join(project,'YT Cleanup-bulk-restore-light.png')});
+      if (process.env.PREVIEW) await ui.screenshot({path:path.join(previews,'YT Cleanup-bulk-restore-light.png')});
       await setYouTubeTheme('dark');
       await ui.setViewportSize({width:320,height:700});
       assert.ok(await $('#historyDialog').evaluate(dialog=>dialog.scrollWidth<=dialog.clientWidth));
       assert.ok(await $('#historyList').evaluate(list=>list.scrollWidth<=list.clientWidth));
-      if (process.env.PREVIEW) await ui.screenshot({path:path.join(project,'YT Cleanup-restore-narrow.png')});
+      if (process.env.PREVIEW) await ui.screenshot({path:path.join(previews,'YT Cleanup-restore-narrow.png')});
       await ui.setViewportSize({width:1440,height:940});
       await installHandler('save');
       await $('#restoreSelected').click();
@@ -416,17 +429,115 @@ function fixture(ids, mode) {
       await $('#closeHistory').click();
       console.log('PASS background restore, verified membership, repeat entries, rejection, false success, changed account and no playback');
     }
+    await waitForCards(preview ? 8 : 12);
+    if (preview) {
+      await require('./store-preview.cjs')(ui, project, setYouTubeTheme);
+      assert.deepEqual(errors,[]);
+      return;
+    }
+    // Subjects must stay fully optional. Exercise the actual packaged UI.
+    const setDetection = async checked => {
+      await $('#settings').click();
+      await $('#autoSubjects').setChecked(checked);
+      await $('#saveSettings').click();
+    };
+    const option = name => $('#subjectList input[value="'+name+'"]');
+    const subjectOn = n => $('article:has(.videoTitle[href*="'+videoId(n)+'"]) .subject');
+    assert.ok(await $('#subjects').isHidden());
+    assert.equal(await $('.subject:visible').count(),0);
+    await $('#settings').click();
+    assert.equal(await $('#autoSubjects').isChecked(),false);
+    if (process.env.PREVIEW) await ui.screenshot({path:path.join(previews,'subjects-settings.png')});
+    await $('#autoSubjects').check();
+    await $('#cancelSettings').click();
+    assert.ok(await $('#subjects').isHidden());
+    await setDetection(true);
+    assert.equal(await subjectOn(7).innerText(),'Technology');
+    assert.equal(await subjectOn(1).innerText(),'Science & Education · Music');
+    if (process.env.PREVIEW) await ui.screenshot({path:path.join(previews,'subjects-grid.png')});
+    await $('#subjects').click();
+    assert.equal(await $('#subjectList label').filter({hasText:'Technology'}).locator('small').innerText(),'1');
+    await option('Technology').check();
+    await option('Travel').check();
+    if (process.env.PREVIEW) await ui.screenshot({path:path.join(previews,'subjects-filter.png')});
+    await $('#applySubjects').click();
+    await waitForCards(2);
+    assert.equal(await $('#subjects span').innerText(),'2 subjects');
+    await $('#selectAll').check();
+    await $('#search').fill('CPU');
+    await waitForCards(1);
+    await $('#subjects').click();
+    assert.equal(await $('#subjectList label').filter({hasText:'Travel'}).locator('small').innerText(),'0');
+    await $('#clearSubjects').click();
+    await $('#cancelSubjects').click();
+    assert.equal(await $('#subjects span').innerText(),'2 subjects');
+    await setDetection(false);
+    assert.equal(await $('#search').inputValue(),'CPU');
+    assert.equal(await $('#selectedCount').innerText(),'2 selected');
+    assert.equal(await $('#selectedInfo').innerText(),'1 hidden by filters');
+    await $('#search').fill('');
     await waitForCards(12);
+    await $('#clear').click();
+    await setDetection(true);
+    assert.equal(await $('#subjects span').innerText(),'All subjects');
+    await subjectOn(7).click();
+    await option('Technology').uncheck();
+    await $('#subjectName').fill('My Builds');
+    await $('#newSubject button').click();
+    assert.ok(await option('My Builds').isChecked());
+    await $('#applySubjects').click();
+    assert.equal(await subjectOn(7).innerText(),'My Builds');
+    await ui.reload();
+    await waitForCards(12);
+    assert.equal(await subjectOn(7).innerText(),'My Builds');
+    await $('#list').click();
+    await $('#subjects').click();
+    await option('My Builds').check();
+    await $('#applySubjects').click();
+    await waitForCards(1);
+    assert.equal(await $('.videoTitle').innerText(),posters[7].title);
+    await ui.setViewportSize({width:320,height:700});
+    assert.ok(await ui.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'subjects toolbar overflow');
+    await subjectOn(7).click();
+    assert.ok(await $('#subjectDialog').evaluate(e=>e.scrollWidth<=e.clientWidth));
+    if (process.env.PREVIEW) await ui.screenshot({path:path.join(previews,'subjects-edit-small.png')});
+    await $('#clearSubjects').click();
+    assert.ok(await option('Technology').isChecked());
+    await $('#applySubjects').click();
+    await $('#reset').click();
+    await waitForCards(12);
+    assert.equal(await subjectOn(7).innerText(),'Technology');
+    await $('#grid').click();
+    await ui.setViewportSize({width:1440,height:940});
+    await setDetection(false);
+    assert.ok(await $('#subjects').isHidden());
+    assert.equal(clicks.length,0);
+    console.log('PASS opt-in subjects, counts, multi-filter, custom correction, reload, reset, narrow list and preserved selection');
+    if (process.env.SUBJECTS_ONLY) {
+      assert.deepEqual(errors,[]);
+      return;
+    }
+    await $('#help').click();
+    assert.equal(await ui.evaluate(()=>document.activeElement.id),'aboutTitle');
+    await ui.keyboard.press('Escape');
+    assert.match(await $('.pick').first().getAttribute('aria-label'),/18:42/);
+    assert.equal(await ui.evaluate(()=>document.body.dispatchEvent(new KeyboardEvent('keydown',
+      {key:'A',ctrlKey:true,shiftKey:true,cancelable:true,bubbles:true}))),true);
+    const neighbour = await $('article').nth(1).elementHandle();
+    await $('.status').first().click();
+    await $('#undo').click();
+    assert.equal(await neighbour.evaluate(element=>element.isConnected),true);
+    console.log('PASS help focus, accessible duration, browser shortcut and local mark/undo patch');
     assert.equal(await ui.title(),'Watch Later · YT Cleanup');
     assert.equal(await ui.evaluate(()=>document.documentElement.dataset.theme),'dark');
     await setYouTubeTheme('light');
-    if (process.env.PREVIEW) await ui.screenshot({path:path.join(project,'YT Cleanup-light.png'),fullPage:true});
+    if (process.env.PREVIEW) await ui.screenshot({path:path.join(previews,'YT Cleanup-light.png'),fullPage:true});
     await $('#help').click();
     assert.match(await $('.iconCredit').innerText(),/List Video by Lucide Icons and Contributors/);
     assert.equal(await $('.iconCredit a').last().getAttribute('href'),'icons/lucide-LICENSE.txt');
     await $('#about button').click();
     await setYouTubeTheme('dark');
-    if (process.env.PREVIEW) await ui.screenshot({path:path.join(project,'YT Cleanup-dark.png'),fullPage:true});
+    if (process.env.PREVIEW) await ui.screenshot({path:path.join(previews,'YT Cleanup-dark.png'),fullPage:true});
     console.log('PASS live YouTube theme changes, light and dark manager and icon credit');
     assert.equal(await ui.evaluate(()=>chrome.runtime.getManifest().name),'YT Cleanup');
     const iconSizes = await ui.evaluate(async () => {
@@ -452,7 +563,7 @@ function fixture(ids, mode) {
     assert.match(await $('.added').nth(10).getAttribute('title'),/observed in this Chrome profile/);
     await $('#dates').click();
     await $('#preset').selectOption('7');
-    if (process.env.PREVIEW) await ui.screenshot({path:path.join(project,'YT Cleanup-tracking.png')});
+    if (process.env.PREVIEW) await ui.screenshot({path:path.join(previews,'YT Cleanup-tracking.png')});
     await $('#applyDates').click();
     await waitForCards(1);
     assert.equal(await $('.channel').innerText(),posters[10].channel);
@@ -471,7 +582,7 @@ function fixture(ids, mode) {
     console.log('PASS Chrome observes saves with manager closed, ignores other playlists and failures, clears and pauses');
     await $('.pick').first().click();
     await $('#sort').selectOption('yt-newest');
-    if (process.env.PREVIEW) await ui.screenshot({path:path.join(project,'YT Cleanup-sorting.png')});
+    if (process.env.PREVIEW) await ui.screenshot({path:path.join(previews,'YT Cleanup-sorting.png')});
     await $('#cancelOrder').click();
     assert.deepEqual(sorts,[]);
     assert.equal(await $('#sort').inputValue(),'original');
@@ -500,7 +611,7 @@ function fixture(ids, mode) {
     await ui.setViewportSize({width:1440,height:1165});
     await ui.evaluate(() => Promise.all([...document.images].map(img => img.decode())));
     const screenshot = async name => {
-      if (process.env.PREVIEW) await ui.screenshot({path:path.join(project,name+'.png'),fullPage:true});
+      if (process.env.PREVIEW) await ui.screenshot({path:path.join(previews,name+'.png'),fullPage:true});
     };
     await screenshot('YT Cleanup');
     await $('.channel').nth(1).click();
@@ -658,10 +769,11 @@ function fixture(ids, mode) {
     for (const width of [1024,800,600,390,320]) {
       await ui.setViewportSize({width,height:760});
       assert.ok(await ui.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'overflow at '+width);
-      if (width === 390) await screenshot('.narrow');
+      if (width === 390) await screenshot('YT Cleanup-narrow');
     }
     await ui.setViewportSize({width:1300,height:830});
     console.log('PASS refresh uses one YouTube tab, list mode, sorting, search, responsive layouts');
+    await $('#sort').selectOption('original');
     await $('#selectAll').check();
     await $('#review').click();
     await $('#remove').click();
@@ -676,8 +788,22 @@ function fixture(ids, mode) {
       return [dark, light];
     });
     assert.deepEqual(panelColors,['rgb(33, 33, 33)','rgb(255, 255, 255)']);
+    // A new save is only present on the server. It must appear automatically
+    // without replacing any of the remaining selections.
+    ids.unshift(13);
+    ids.push(...Array.from({length:467},(_,i)=>14+i));
+    mode = 'stalled';
     await inPageStop.click({timeout:4000});
-    await $('#stop').waitFor({state:'hidden'});
+    await $('#noticeHistory').waitFor({timeout:40000});
+    assert.match(await $('#summary').innerText(),/476 videos/);
+    assert.ok(await activeHelper.evaluate(()=>window.stalls >= 2));
+    assert.equal(await activeHelper.locator('ytd-playlist-video-list-renderer [data-video]').count(),476);
+    await waitForCards(80);
+    const checkedIds = () => $('article:has(.pick[aria-checked=true]) .videoTitle')
+      .evaluateAll(links => links.map(link => new URL(link.href).searchParams.get('v')).sort());
+    assert.deepEqual(await checkedIds(), ids.filter(n => n < 12).map(videoId).sort());
+    assert.ok(await $('#review').isEnabled());
+    assert.match(await $('#noticeText').innerText(), /Stopped at your request.*8 still selected/);
     assert.equal(await inPageStop.count(),0);
     assert.equal(await ui.evaluate(async ()=>(await chrome.tabs.getCurrent()).active),true);
     assert.equal(clicks.length,4);
@@ -687,13 +813,20 @@ function fixture(ids, mode) {
     assert.equal(await $('.historyRow').count(),4);
     await $('#closeHistory').click();
     await $('#clear').click();
+    console.log('PASS 476 videos in five pages after Stop, stalled at 200, recovered without manual scrolling, eight still selected');
+    mode = '';
     ids = Array.from({length:230},(_, i) => i);
     await $('#refresh').click();
     await waitForCards(80);
     await $('#selectAll').check();
     assert.equal(await $('#selectedCount').innerText(),'230 selected');
     await $('#review').click();
-    assert.equal(await $('.reviewRow').count(),230);
+    assert.equal(await $('.reviewRow').count(),100);
+    await $('#reviewPages button').last().click();
+    await $('#reviewPages button').last().click();
+    assert.equal(await $('.reviewRow').count(),30);
+    assert.match(await $('#reviewPages span').innerText(),/201–230 of 230/);
+    assert.equal(await $('#remove').innerText(),'Remove 230');
     await ctx.pages().find(p => p.url() === watchLater).close();
     await $('#confirm').waitFor({state:'hidden'});
     assert.equal(await $('#review').isDisabled(),true);
@@ -701,7 +834,7 @@ function fixture(ids, mode) {
     console.log('PASS stop between videos, 230-item selection and disconnect cancels review');
     mode = 'signedOut';
     await $('#refresh').click();
-    await ui.getByText(/Sign in to YouTube/).waitFor();
+    await $('#state').getByText(/Sign in to YouTube/).waitFor();
     assert.equal(await $('#selectAll').isDisabled(),true);
     await $('#dates').click();
     assert.equal(await $('#track').isChecked(),true);
@@ -727,7 +860,9 @@ function fixture(ids, mode) {
     await youtube.evaluate(()=>document.querySelector('ytd-playlist-video-list-renderer').firstElementChild.remove());
     await $('#sort').selectOption('yt-oldest');
     await $('#applyOrder').click();
-    await ui.getByText('No matching videos').waitFor();
+    // A known gap now gets up to 16 seconds of automatic retries.
+    await $('#state').getByText('No matching videos').waitFor({timeout:30000});
+    assert.match(await $('#noticeText').innerText(), /3 of 4 videos.*Check again/);
     assert.equal(await $('#selectAll').isDisabled(),true);
     assert.equal(await $('#channels span').innerText(),posters[0].channel);
     await $('#sort').selectOption('yt-newest');
@@ -741,6 +876,19 @@ function fixture(ids, mode) {
     await $('#refresh').click();
     await waitForCards(80);
     assert.match(await $('#summary').innerText(),/594 of 617 videos.*23 hidden/);
+    await $('#videoPages button').last().click();
+    assert.equal(await $('article').first().getAttribute('data-index'),'240');
+    await $('#selectAll').check();
+    assert.equal(await $('#selectedCount').innerText(),'594 selected');
+    await $('#videoPages button').last().click();
+    assert.equal(await $('article').first().getAttribute('data-index'),'480');
+    assert.equal(await $('.pick').first().getAttribute('aria-checked'),'true');
+    await $('#clear').click();
+    await $('#search').fill('Regression short');
+    await waitForCards(1);
+    await $('#search').fill('');
+    await waitForCards(80);
+    console.log('PASS bounded video pages, full selection, debounced large-list search');
     assert.equal(await $('#notice').isVisible(),false);
     await $('#sort').selectOption('yt-oldest');
     assert.equal(await $('#orderDialog').isVisible(),false);
@@ -754,7 +902,7 @@ function fixture(ids, mode) {
     assert.equal(await $('.reviewRow').count(),1);
     const before = clicks.length;
     await $('#remove').click();
-    await $('#actionBar').waitFor({state:'hidden'});
+    await $('#actionBar').waitFor({state:'hidden',timeout:30000});
     assert.deepEqual(clicks.slice(before),[videoId(594)]);
     assert.match(await $('#summary').innerText(),/593 of 616 videos.*23 hidden/);
     assert.equal(await $('#noticeText').innerText(),'1 video removed from Watch Later.');
@@ -861,9 +1009,124 @@ function fixture(ids, mode) {
     console.log('PASS paging, ID search, clear all results for one owner and preserve other owners and preferences');
     ids = [];
     await $('#refresh').click();
-    await ui.getByText('Your Watch Later is empty').waitFor();
+    await $('#state').getByText('Your Watch Later is empty').waitFor();
     console.log('PASS empty playlist message');
     await exerciseRestore();
+
+    // Reproduce an interruption after 21 of 64 removals. A partial response
+    // cannot tell us whether the other 20 selected rows are still on YouTube.
+    await ui.evaluate(async () => {
+      const {Session} = await import('./session.js');
+      const rows = Array.from({length:476}, (_,i) => ({
+        id:'test_'+String(i).padStart(6,'0'), title:'Pick '+i, channel:'Example', duration:'1:00'
+      }));
+      const removed = new Set();
+      const owner = '/@interrupted';
+      const calls = window.batchCalls = {scans:[], edits:0};
+      Session.prototype.scan = async (resume, direction, expected) => {
+        calls.scans.push([resume, expected]);
+        const step = calls.scans.length;
+        const items = rows.filter(row => !removed.has(row.id));
+        if (step === 1) return {owner, items:items.slice(0,200), complete:false, reason:'200 of 476 videos.'};
+        if (step === 2) return {owner, items:items.slice(0,159), complete:false, reason:'159 of 455 videos.'};
+        if (step === 4) return {owner:'/@other', complete:true, items:[rows[0]]};
+        if (step === 5) throw new Error('Offline during refresh.');
+        return {owner, items:items.reverse(), complete:true};
+      };
+      Session.prototype.remove = async id => {
+        calls.edits++;
+        if (calls.edits > 21) return {ok:false,fatal:true,reason:'YouTube was hidden.'};
+        removed.add(id);
+        return {ok:true};
+      };
+      Session.prototype.finishRemoval = async () => {};
+    });
+    await $('#refresh').click();
+    await waitForCards(80);
+    await $('#sort').selectOption('reverse');
+    await $('.pick').first().click();
+    await $('.pick').nth(63).click({modifiers:['Shift']});
+    assert.equal(await $('#selectedCount').innerText(),'64 selected');
+    await $('#review').click();
+    await $('#remove').click();
+    await $('#noticeHistory').waitFor();
+    assert.equal(await $('#selectedCount').innerText(),'43 selected');
+    assert.match(await $('#noticeText').innerText(),/21 videos removed.*43 still selected.*hidden.*159 of 455/);
+    assert.doesNotMatch(await $('#noticeText').innerText(),/200 of 476/);
+    assert.match(await $('#selectedInfo').innerText(),/20 not loaded/);
+    assert.ok(await $('#review').isDisabled());
+    assert.ok(await $('#mark').isDisabled());
+    await $('#resume').click();
+    await $('#review:enabled').waitFor();
+    assert.match(await $('#summary').innerText(),/455 videos/);
+    assert.equal(await $('#sort').inputValue(),'reverse');
+    const picks = Array.from({length:43}, (_,i) => 157 + i);
+    await $('#review').click();
+    const reviewNames = () => $('.reviewRow > span').evaluateAll(names=>names.map(name=>name.firstChild.textContent).sort());
+    assert.deepEqual(await reviewNames(), picks.map(i=>'Pick '+i).sort());
+    assert.deepEqual(await ui.evaluate(()=>window.batchCalls), {
+      scans:[[false,''],[false,'/@interrupted'],[true,'/@interrupted']], edits:22
+    });
+    // Even a zero-success interruption refreshes. Never apply a different
+    // account's results or issue another edit on a retry of the read.
+    await $('#remove').click();
+    await $('#noticeText').filter({hasText:'playlist owner changed'}).waitFor();
+    assert.equal(await $('#selectedCount').innerText(),'43 selected');
+    assert.ok(await $('#review').isDisabled());
+    await $('#refresh').click();
+    await $('#noticeText').filter({hasText:'Offline during refresh'}).waitFor();
+    assert.equal(await $('#selectedCount').innerText(),'43 selected');
+    assert.ok(await $('#review').isDisabled());
+    await $('#refresh').click();
+    await $('#review:enabled').waitFor();
+    await $('#review').click();
+    assert.deepEqual(await reviewNames(), picks.map(i=>'Pick '+i).sort());
+    assert.equal(await ui.evaluate(()=>window.batchCalls.edits),23);
+    await $('#cancel').click();
+    await $('#clear').click();
+    console.log('PASS auto-refresh, 21 removed and 43 still selected across partial load, account change and retry');
+
+    // Isolate manager scaling from how many pages the mock website serves.
+    // All rows have a distinct channel, including those on the final page.
+    await ui.evaluate(async () => {
+      const {Session} = await import('./session.js');
+      Session.prototype.scan = async () => ({
+        owner:'/@large', complete:true, items:Array.from({length:5000},(_,i)=>({
+          id:'test_'+String(i).padStart(6,'0'), title:'Test video '+i,
+          channel:'Channel '+i, channelId:'/@creator'+i, duration:'1:00', progress:0,
+        }))
+      });
+    });
+    await $('#refresh').click();
+    await waitForCards(80);
+    assert.match(await $('#summary').innerText(),/5,000 videos/);
+    await $('#channels').click();
+    assert.equal(await $('#channelList input').count(),100);
+    await $('#channelPages button').last().click();
+    assert.match(await $('#channelPages span').innerText(),/101–200/);
+    await $('#channelSearch').fill('@creator4999');
+    await ui.waitForFunction(()=>document.querySelectorAll('#channelList input').length===1);
+    await $('#channelList input').check();
+    await $('#allChannels').click();
+    assert.equal(await ui.evaluate(()=>document.activeElement.id),'channelSearch');
+    await $('#cancelChannels').click();
+    await $('#selectAll').check();
+    await $('#review').click();
+    assert.equal(await $('.reviewRow').count(),100);
+    assert.equal(await $('#remove').innerText(),'Remove 5,000');
+    await $('#cancel').click();
+    const beforeClicks = clicks.length;
+    await ui.evaluate(async () => {
+      const {Session} = await import('./session.js');
+      Session.prototype.scan = async () => ({owner:'',complete:true,items:[{id:'test_000000',title:'Unverified',channel:'Sample'}]});
+    });
+    await $('#refresh').click();
+    await waitForCards(1);
+    await $('#selectAll').check();
+    assert.equal(await $('#review').isDisabled(),true);
+    assert.match(await $('#noticeText').innerText(),/identify the Watch Later owner/);
+    assert.equal(clicks.length,beforeClicks);
+    console.log('PASS 5,000 unique videos and channels, bounded review, ownerless read-only mode');
     assert.deepEqual(errors,[]);
   } catch (e) {
     console.log('URLs',ctx.pages().map(p=>p.url()), 'errors',errors);

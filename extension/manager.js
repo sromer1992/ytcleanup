@@ -1,12 +1,18 @@
 import {Session} from './session.js';
-import {statuses, prepare, filterLibrary, totalTime, setSelection, videoURL, removeBatch} from './library.js';
-import {loadPreferences, savePreferences, withoutVideos, displayDate} from './preferences.js';
+import {statuses, prepare, filterLibrary, totalTime, setSelection, validVideoId, videoURL, removeBatch} from './library.js';
+import {loadPreferences, updatePreferences, withoutVideos, displayDate, changeMarks, applyDates, keyFor} from './preferences.js';
+import {batchSummary, reconcileSelection, pageRange, searchHandler, selectAllShortcut, showPages} from './view.js';
 import {createFilters} from './filters.js';
+import {createSubjectUI, settingKey} from './subject-ui.js';
 import {recordRemoval, setupHistory} from './history.js';
 
 const $ = id => document.getElementById(id);
 const filters = document.querySelectorAll('[data-filter]');
 const selected = new Set();
+let pendingSelection = 0;
+let keepSelection = false;
+const removedChannels = new Set();
+const removedSubjects = new Set();
 const count = n => n.toLocaleString();
 const videos = n => count(n) + (n === 1 ? ' video' : ' videos');
 const title = $('stateTitle');
@@ -17,8 +23,14 @@ let source = [];
 let prefs = {marked:new Set(), dates:new Map()};
 let library = [];
 let shown = [];
-let selectable = [];
+const visibleIds = new Set();
 let rendered = 0;
+let page = pageRange(0, 240);
+let duration = '';
+let externalChange = false;
+let savingDates = false;
+const search = searchHandler(() => library.length, refreshView);
+const ownerWarning = 'Couldn’t identify the Watch Later owner. You can browse videos, but playlist changes are disabled. Refresh to check again.';
 let anchor = null;
 let status = 'all';
 let loading = false;
@@ -31,17 +43,52 @@ let scanWarning = '';
 let partial = false;
 let hiddenCount = 0;
 let feedbackTimer;
-let hasDates = false;
 let tracking = {dates:new Map(), total:0, enabled:true};
 let nativeOrder = '';
 let sortValue = 'original';
 let requestedOrder = '';
 
 const facets = createFilters(refreshView, async (dates, enabled, clear) => {
-  if (dates && !commit({...prefs, dates})) throw new Error('Date storage failed.');
-  if (enabled !== tracking.enabled || clear) {
-    await readTracking('configure', {enabled, clear});
+  savingDates = true;
+  try {
+    prefs = await applyDates(owner, dates, async () => {
+      if (enabled !== tracking.enabled || clear) await readTracking('configure', {enabled, clear});
+    });
     buildLibrary();
+  } finally {
+    savingDates = false;
+    syncPreferences();
+  }
+});
+
+const subjects = createSubjectUI({
+  context: () => ({owner, library}),
+  matches: () => filterLibrary(library, $('search').value, status, 'original', facets.values).shown,
+  refresh: refreshView,
+  rebuild() {
+    buildLibrary();
+    refreshView(true);
+  },
+  commit,
+});
+
+function syncPreferences() {
+  if (!externalChange || running || savingDates || loading) return;
+  externalChange = false;
+  subjects.sync();
+  try {
+    prefs = loadPreferences(owner);
+    dismissFeedback();
+    buildLibrary();
+    refreshView(true);
+  } catch {
+    notice('Saved preferences are damaged. They have been left untouched.', true);
+  }
+}
+window.addEventListener('storage', event => {
+  if (event.key === keyFor(owner) || event.key === settingKey || event.key === null) {
+    externalChange = true;
+    syncPreferences();
   }
 });
 
@@ -54,16 +101,15 @@ async function readTracking(command = 'read', options = {}) {
 }
 
 function buildLibrary() {
-  library = prepare(source, prefs, tracking.dates);
-  hasDates = library.some(item => item.added);
+  library = prepare(source, prefs, tracking.dates, subjects.detect);
+  duration = totalTime(library);
   facets.setLibrary(library, prefs.dates, tracking);
   sortValue = $('sort').value;
 }
 
-function commit(next) {
-  try { savePreferences(owner, next); }
+function commit(change) {
+  try { prefs = updatePreferences(owner, change); }
   catch { return false; }
-  prefs = next;
   buildLibrary();
   return true;
 }
@@ -76,28 +122,34 @@ function dismissFeedback() {
 
 function markVideos(ids, restore = false, bulk = false) {
   if (running || loading || !ids.length) return;
-  const before = prefs.marked;
-  const marked = new Set(before);
-  for (const id of ids) {
-    if (restore) marked.delete(id);
-    else marked.add(id);
-  }
-  if (!commit({...prefs, marked})) {
+  let before;
+  if (!commit(current => {
+    before = current.marked;
+    return changeMarks(current, ids, restore);
+  })) {
     notice('Could not save the change. Check local storage and try again.', true);
     return;
   }
   if (bulk) selected.clear();
-  refreshView(true);
+  refreshView(true, new Set(ids));
   dismissFeedback();
   $('feedback').querySelector('span').textContent = restore ?
     'Restored YouTube progress for ' + videos(ids.length) + '.' :
     'Marked ' + videos(ids.length) + ' as not watched in YT Cleanup only.';
   $('undo').onclick = () => {
-    if (commit({...prefs, marked:before})) refreshView(true);
+    if (commit(current => {
+      const marked = new Set(current.marked);
+      for (const id of ids) {
+        if (before.has(id)) marked.add(id);
+        else marked.delete(id);
+      }
+      return {...current, marked};
+    })) refreshView(true, new Set(ids));
     else notice('Could not restore the previous marks.', true);
     dismissFeedback();
   };
   $('feedback').hidden = false;
+  announce($('feedback').querySelector('span').textContent);
   feedbackTimer = setTimeout(dismissFeedback, 8000);
 }
 
@@ -105,10 +157,12 @@ function resetFilters() {
   status = 'all';
   $('search').value = '';
   facets.reset();
+  subjects.reset();
 }
 
-function filtered() {
-  return status !== 'all' || !!$('search').value.trim() || facets.active;
+function clearFilters() {
+  resetFilters();
+  refreshView();
 }
 
 // Use the previous appearance while the companion loads. YouTube takes
@@ -131,7 +185,11 @@ const session = new Session(n => {
   try { localStorage.setItem(themeKey, theme); } catch { /* Still follows the connected tab. */ }
 });
 
+function announce(text) {
+  $('announcement').textContent = text || '';
+}
 function notice(text, warning = false) {
+  announce(text);
   $('noticeHistory').hidden = true;
   $('resume').hidden = !partial || stale || loading || running;
   $('notice').hidden = !text;
@@ -142,6 +200,7 @@ $('dismiss').onclick = () => notice('');
 
 function setState(heading, details, action, callback) {
   $('state').hidden = false;
+  announce(heading + ' ' + details);
   title.textContent = heading;
   description.textContent = details;
   $('stateButton').hidden = !action;
@@ -149,25 +208,34 @@ function setState(heading, details, action, callback) {
   $('stateButton').onclick = callback || null;
 }
 
-function updateSelection() {
-  const idsShown = selectable.reduce((n, item) => n + selected.has(item.id), 0);
-  const hidden = selected.size - idsShown;
-  $('selectAll').disabled = loading || running || !selectable.length;
-  $('selectAll').checked = !!selectable.length && idsShown === selectable.length;
-  $('selectAll').indeterminate = idsShown > 0 && idsShown < selectable.length;
-  $('selectLabel').textContent = filtered() ? 'Select all matches' : 'Select all';
-  $('reset').hidden = !filtered();
+function updateSelection(singleIndex) {
+  let idsShown = 0;
+  for (const id of selected) if (visibleIds.has(id)) idsShown++;
+  if (!selected.size) {
+    keepSelection = false;
+    pendingSelection = 0;
+  }
+  const hidden = selected.size - idsShown - pendingSelection;
+  $('selectAll').disabled = loading || running || !visibleIds.size;
+  $('selectAll').checked = !!visibleIds.size && idsShown === visibleIds.size;
+  $('selectAll').indeterminate = idsShown > 0 && idsShown < visibleIds.size;
   $('actionBar').hidden = !running && !selected.size;
-  $('review').disabled = stale || running || loading;
-  $('review').title = stale ? 'Refresh to reconnect to YouTube' : 'Review selected videos';
+  $('review').disabled = !owner || stale || running || loading || pendingSelection > 0;
+  $('mark').disabled = running || loading || pendingSelection > 0;
+  $('review').title = !owner ? ownerWarning : stale ? 'Refresh to reconnect to YouTube' :
+    pendingSelection ? 'Load the remaining videos before removing them' : 'Review selected videos';
   if (!running) {
     const restore = selected.size && [...selected].every(id => prefs.marked.has(id));
     $('mark').querySelector('span').textContent = restore ? 'Restore YouTube status' : 'Mark as not watched';
     $('mark').title = restore ? 'Show the original YouTube progress in YT Cleanup' : 'Only changes YT Cleanup on this device';
     $('selectedCount').textContent = count(selected.size) + ' selected';
-    $('selectedInfo').textContent = stale ? 'Refresh to reconnect' : hidden ? count(hidden) + ' hidden by filters' : '';
+    $('selectedInfo').textContent = stale ? 'Refresh to reconnect' :
+      pendingSelection ? count(pendingSelection) + ' not loaded · Refresh' :
+      hidden ? count(hidden) + ' hidden by filters' : '';
   }
-  for (const card of root.children) {
+  const cards = singleIndex === undefined ? root.children : [root.children[singleIndex - page.start]];
+  for (const card of cards) {
+    if (!card) continue;
     const item = shown[Number(card.dataset.index)];
     card.querySelector('.pick').setAttribute('aria-checked', String(selected.has(item.id)));
   }
@@ -184,13 +252,26 @@ function pick(index, range) {
     setSelection(selected, [item], include);
   }
   anchor = index;
-  updateSelection();
+  updateSelection(range ? undefined : index);
 }
+
+root.onclick = event => {
+  const card = event.target.closest('article');
+  if (!card || running || loading) return;
+  const index = Number(card.dataset.index);
+  const item = shown[index];
+  if (!item) return;
+  if (event.target.closest('.pick')) pick(index, event.shiftKey);
+  if (event.target.closest('.channel')) facets.quickChannel(item.channelKey);
+  if (event.target.closest('.subject')) subjects.edit(item);
+  if (event.target.closest('.status') && item.selectable) markVideos([item.id], item.status === 'unwatched');
+};
 
 function makeCard(item, index) {
   const card = $('card').content.firstElementChild.cloneNode(true);
   card.className = item.status;
   card.dataset.index = index;
+  if (item.selectable) card.id = 'video-' + item.id;
   const find = name => card.querySelector('.' + name);
   const img = card.querySelector('img');
   if (item.thumbnail) {
@@ -200,11 +281,10 @@ function makeCard(item, index) {
   const checkpoint = item.status === 'started' ? item.progress + '% watched' : statuses[item.status];
   const button = find('pick');
   button.setAttribute('aria-checked', String(selected.has(item.id)));
-  button.setAttribute('aria-label', item.title + ', ' + checkpoint);
+  button.setAttribute('aria-label', [item.title, checkpoint, item.duration].filter(Boolean).join(', '));
   button.disabled = !item.selectable;
   button.title = item.selectable ? 'Click to select · Shift-click for a range' :
     item.unavailable ? 'Unavailable on YouTube' : 'Duplicate or missing video ID';
-  button.onclick = event => pick(index, event.shiftKey);
   find('duration').textContent = item.duration;
   if (item.progress) card.querySelector('progress').value = item.progress;
   else find('track').hidden = true;
@@ -220,7 +300,6 @@ function makeCard(item, index) {
   const channel = find('channel');
   channel.textContent = item.channel;
   channel.title = 'Filter by ' + item.channel;
-  channel.onclick = () => facets.quickChannel(item.channelKey);
   const progress = find('status');
   if (item.status === 'watched') progress.append(find('box').firstElementChild.cloneNode(true));
   progress.append(checkpoint);
@@ -229,13 +308,21 @@ function makeCard(item, index) {
     const previous = item.original ? item.original + '% watched' : 'no progress';
     progress.title = manual ? 'Restore YouTube status (' + previous + ')' : 'Mark as not watched in YT Cleanup only';
     progress.setAttribute('aria-label', checkpoint + ' · ' + progress.title + ' · ' + item.title);
-    progress.onclick = () => markVideos([item.id], manual);
   }
   if (item.added) {
     find('added').textContent = 'Added ' + displayDate(item.added);
     find('added').title = item.recorded ? 'Save observed in this Chrome profile' : 'From your Watch Later export';
   }
-  else if (hasDates || facets.values.date.preset === 'unknown') find('added').textContent = 'Date unknown';
+  else if (facets.showUnknownDates) find('added').textContent = 'Date unknown';
+  if (item.subjects && item.status !== 'unavailable') {
+    const subject = find('subject');
+    const names = item.subjects.join(' · ');
+    subject.hidden = false;
+    subject.disabled = !owner || !item.selectable;
+    subject.querySelector('span').textContent = names;
+    subject.title = subject.disabled ? names : 'Edit subjects for ' + item.title;
+    subject.setAttribute('aria-label', (subject.disabled ? 'Subjects ' : 'Edit subjects ') + names + ' for ' + item.title);
+  }
   return card;
 }
 
@@ -245,20 +332,40 @@ const observer = new IntersectionObserver(entries => {
 function renderNext() {
   observer.disconnect();
   const fragment = document.createDocumentFragment();
-  const end = Math.min(rendered + 80, shown.length);
+  const end = Math.min(rendered + 80, page.end);
   while (rendered < end) {
     fragment.append(makeCard(shown[rendered], rendered));
     rendered++;
   }
   root.append(fragment);
-  if (rendered < shown.length) observer.observe($('sentinel'));
+  if (rendered < page.end) observer.observe($('sentinel'));
 }
 
-function refreshView(keepPosition = false) {
+function goToPage(index, keepPosition = false) {
   const previousEnd = rendered;
-  const result = filterLibrary(library, $('search').value, status, sortValue, {...facets.values, nativeOrder});
+  page = pageRange(shown.length, 240, index);
+  showPages('videoPages', page, shown.length, next => {
+    if (running || loading) return;
+    goToPage(next);
+    window.scrollTo({top:0, behavior:'instant'});
+    root.querySelector('.pick:enabled, a[href]')?.focus({preventScroll:true});
+  });
+  root.replaceChildren();
+  rendered = page.start;
+  renderNext();
+  if (keepPosition) while (rendered < Math.min(page.end, previousEnd)) renderNext();
+}
+
+function refreshView(keepPosition = false, changed = null) {
+  search.cancel();
+  const previous = shown;
+  const result = filterLibrary(library, $('search').value, status, sortValue, {...facets.values, nativeOrder, subjects:subjects.active});
   shown = result.shown;
-  selectable = shown.filter(item => item.selectable);
+  visibleIds.clear();
+  for (const item of shown) if (item.selectable) visibleIds.add(item.id);
+  const filtered = status !== 'all' || !!$('search').value.trim() || facets.active || subjects.active.size > 0;
+  $('selectLabel').textContent = filtered ? 'Select all matches' : 'Select all';
+  $('reset').hidden = !filtered;
   anchor = null;
   for (const button of filters) {
     const key = button.dataset.filter;
@@ -266,9 +373,8 @@ function refreshView(keepPosition = false) {
     button.querySelector('span').textContent = loading ? '' : count(result.counts[key]);
     button.hidden = ['unavailable','unwatched'].includes(key) && !result.counts[key] && key !== status;
   }
-  const time = totalTime(library);
   const total = hiddenCount ? count(library.length) + ' of ' + videos(library.length + hiddenCount) : videos(library.length);
-  $('summary').textContent = loading || emptyReason ? '' : [total, time, hiddenCount && count(hiddenCount) + ' hidden']
+  $('summary').textContent = loading || emptyReason ? '' : [total, duration, hiddenCount && count(hiddenCount) + ' hidden']
     .filter(Boolean).join('   ·   ');
   $('summary').title = hiddenCount ? 'YouTube is hiding unavailable videos. Only visible videos can be selected.' : '';
   $('state').hidden = true;
@@ -281,37 +387,40 @@ function refreshView(keepPosition = false) {
   } else if (!library.length) {
     setState('Your Watch Later is empty', 'Save videos on YouTube, then click Refresh to see them here.');
   } else if (!shown.length) {
-    setState('No matching videos', 'Try another channel, date range, search or playback filter.', 'Clear filters', () => {
-      resetFilters();
-      refreshView();
-    });
+    setState('No matching videos', 'Try a different search or clear your filters.', 'Clear filters', clearFilters);
   }
-  root.replaceChildren();
-  rendered = 0;
-  renderNext();
-  if (keepPosition === true) {
-    while (rendered < Math.min(shown.length, previousEnd)) renderNext();
-  }
+  // In the common case marking does not change order or membership.
+  if (changed && previous.length === shown.length && shown.every((item,i) => item.index === previous[i].index)) {
+    for (let i = page.start; i < rendered; i++) {
+      if (!changed.has(shown[i].id)) continue;
+      const card = root.children[i - page.start];
+      const focused = card.contains(document.activeElement);
+      const updated = makeCard(shown[i], i);
+      card.replaceWith(updated);
+      if (focused) updated.querySelector('.status').focus({preventScroll:true});
+    }
+  } else goToPage(keepPosition === true ? page.index : 0, keepPosition === true);
   updateSelection();
 }
 
 function lockControls() {
   const locked = running || loading;
   $('openHistory').disabled = $('noticeHistory').disabled = locked;
-  $('refresh').disabled = locked;
+  $('settings').disabled = $('refresh').disabled = locked;
   $('search').disabled = locked;
-  $('sort').disabled = $('channels').disabled = locked || !library.length;
+  $('sort').disabled = $('channels').disabled = $('subjects').disabled = locked || !library.length;
   $('dates').disabled = locked;
   $('reset').disabled = locked;
   $('mark').disabled = locked;
   for (const button of filters) button.disabled = locked;
   $('clear').hidden = $('review').hidden = $('mark').hidden = running;
   $('stop').hidden = $('meter').hidden = !running;
-  root.inert = locked;
+  root.inert = $('videoPages').inert = locked;
   document.body.classList.toggle('loading', loading);
 }
 
-async function scan(resume = false, direction = '', reload = false) {
+async function scan(mode = 'fresh', direction = '') {
+  const resume = mode !== 'fresh';
   if (loading || running) return;
   dismissFeedback();
   loading = true;
@@ -325,6 +434,8 @@ async function scan(resume = false, direction = '', reload = false) {
     prefs = {marked:new Set(), dates:new Map()};
     tracking = {dates:new Map(), total:0, enabled:false};
     selected.clear();
+    removedChannels.clear();
+    removedSubjects.clear();
     resetFilters();
     buildLibrary();
   }
@@ -336,14 +447,19 @@ async function scan(resume = false, direction = '', reload = false) {
     $('review').disabled = true;
     $('clear').disabled = true;
     if (direction) setState('Sorting Watch Later…', 'Waiting for YouTube to confirm the order and reload the list.');
+    else if (mode === 'reload') setState('Refreshing Watch Later…', 'Checking the latest playlist on YouTube.');
     else setState('Checking Watch Later…', 'Looking for more videos on the current YouTube page.');
   }
   try {
-    const {items, complete, reason, owner:profile, nativeOrder:order, sortFailure, hiddenCount:gap} =
-      await session.scan(resume && !reload, direction, owner);
+    const {items, complete, verifiedTotal, reason, owner:profile, nativeOrder:order, sortFailure, hiddenCount:gap} =
+      await session.scan(mode === 'continue', direction, owner);
     if (sortFailure) throw new Error(sortFailure);
     if (resume && !complete && !items.length) throw new Error(reason);
-    if (resume && owner !== profile) throw new Error('The playlist owner changed. Refresh to start again.');
+    if (resume && owner !== profile) {
+      throw new Error(keepSelection
+        ? 'The playlist owner changed. Switch back and refresh, or clear the selection to start over.'
+        : 'The playlist owner changed. Refresh to start again.');
+    }
     owner = profile;
     source = items;
     hiddenCount = gap || 0;
@@ -357,10 +473,11 @@ async function scan(resume = false, direction = '', reload = false) {
       if (items.length) prefs = loadPreferences(owner);
     } catch {
       prefs = {marked:new Set(), dates:new Map()};
-      scanWarning += 'Saved marks and dates could not be loaded. ';
+      scanWarning += 'Saved preferences could not be loaded. ';
     }
     try {
-      await readTracking();
+      await readTracking('read', {complete:!!owner && complete && verifiedTotal === true && !gap && !reason &&
+        items.every(item => item.id && !item.unavailable)});
       if (tracking.writeError) scanWarning += 'Some automatic dates could not be saved. ';
     } catch {
       tracking = {dates:new Map(), total:0, enabled:false};
@@ -368,8 +485,14 @@ async function scan(resume = false, direction = '', reload = false) {
     }
     buildLibrary();
     if (resume) {
-      const ids = new Set(library.filter(item => item.selectable).map(item => item.id));
-      for (const id of selected) if (!ids.has(id)) selected.delete(id);
+      pendingSelection = reconcileSelection(selected, library, complete);
+      if (pendingSelection) keepSelection = true;
+      if (complete && removedChannels.size) {
+        facets.afterRemoval(removedChannels);
+        removedChannels.clear();
+        subjects.afterRemoval(removedSubjects, library);
+        removedSubjects.clear();
+      }
     }
     if (!complete) {
       if (!items.length) emptyReason = reason;
@@ -378,6 +501,7 @@ async function scan(resume = false, direction = '', reload = false) {
         scanWarning += reason;
       }
     }
+    if (!owner && complete) scanWarning += ownerWarning;
     if (library.some(item => !item.selectable && item.status !== 'unavailable')) {
       scanWarning += ' Duplicate IDs cannot be removed safely. Those videos are view-only.';
     }
@@ -400,18 +524,18 @@ async function scan(resume = false, direction = '', reload = false) {
     notice(scanWarning, true);
     lockControls();
     refreshView();
+    syncPreferences();
+    if (!scanWarning && !emptyReason && source.length) announce(videos(library.length) + ' loaded.');
   }
 }
 
-$('refresh').onclick = () => scan();
-$('resume').onclick = () => scan(true);
+// A failed automatic refresh can be retried without losing the unfinished batch.
+$('refresh').onclick = () => keepSelection ? scan('reload') : scan();
+$('resume').onclick = () => scan('continue');
 $('youtube').onclick = () => session.showYouTube();
 $('help').onclick = () => $('about').showModal();
-$('search').oninput = refreshView;
-$('reset').onclick = () => {
-  resetFilters();
-  refreshView();
-};
+$('search').oninput = search.schedule;
+$('reset').onclick = clearFilters;
 $('mark').onclick = () => {
   const ids = [...selected];
   markVideos(ids, ids.every(id => prefs.marked.has(id)), true);
@@ -425,6 +549,7 @@ $('sort').onchange = () => {
   const value = $('sort').value;
   if (value.startsWith('yt-') && (!nativeOrder || (partial && value !== 'yt-' + nativeOrder))) {
     setOrder(sortValue);
+    if (!owner) return notice(ownerWarning, true);
     if (stale) {
       notice('Refresh to reconnect before changing the YouTube order.', true);
       return;
@@ -441,7 +566,7 @@ $('sort').onchange = () => {
 $('cancelOrder').onclick = () => $('orderDialog').close();
 $('applyOrder').onclick = () => {
   $('orderDialog').close();
-  if (!stale) scan(true, requestedOrder);
+  if (!stale) scan('continue', requestedOrder);
 };
 for (const button of filters) {
   button.onclick = () => {
@@ -456,11 +581,17 @@ for (const mode of ['grid', 'list']) {
     $('list').setAttribute('aria-pressed', String(mode === 'list'));
   };
 }
-$('selectAll').onchange = () => {
+
+function selectMatches(checked) {
   dismissFeedback();
-  setSelection(selected, selectable, $('selectAll').checked);
-  anchor = null;
+  search.flush();
+  setSelection(selected, shown, checked);
   updateSelection();
+}
+
+$('selectAll').onchange = () => {
+  anchor = null;
+  selectMatches($('selectAll').checked);
 };
 $('clear').onclick = () => {
   selected.clear();
@@ -475,32 +606,43 @@ document.addEventListener('keydown', event => {
     event.preventDefault();
     $('search').focus();
   }
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+  if (selectAllShortcut(event)) {
     event.preventDefault();
-    dismissFeedback();
-    setSelection(selected, selectable, true);
-    updateSelection();
+    selectMatches(true);
   }
 });
 
 $('review').onclick = () => {
-  if (!selected.size || loading || running || stale) return;
+  if (!owner || !selected.size || pendingSelection || loading || running || stale) return;
+  search.flush();
   review = library.filter(item => selected.has(item.id) && item.selectable);
   if (!review.length) return;
   $('question').textContent = 'Remove ' + videos(review.length) + ' from Watch Later?';
-  const hidden = review.length - selectable.filter(item => selected.has(item.id)).length;
+  const hidden = review.filter(item => !visibleIds.has(item.id)).length;
   $('impact').textContent = (hidden ? videos(hidden) + (hidden === 1 ? ' is' : ' are') + ' hidden by your current filters. ' : '') +
-    'YT Cleanup keeps a local history so you can restore individual videos later. Keep the YouTube tab visible during removal and use Stop there to end the batch early.';
+    'Restore videos later from History. Keep the YouTube tab visible until removal finishes. To stop early, click Stop after this video.';
   $('remove').textContent = 'Remove ' + count(review.length);
+  reviewPage(0);
+  $('confirm').showModal();
+  $('reviewList').scrollTop = 0;
+};
+function reviewPage(index) {
+  const range = pageRange(review.length, 100, index);
+  showPages('reviewPages',range,review.length,next => {
+    reviewPage(next);
+    $('reviewList').focus();
+  });
   const fragment = document.createDocumentFragment();
-  for (const item of review) {
+  for (const item of review.slice(range.start, range.end)) {
     const row = document.createElement('div');
     row.className = 'reviewRow';
     const img = new Image();
     img.loading = 'lazy';
     img.referrerPolicy = 'no-referrer';
     img.alt = '';
-    img.src = item.thumbnail;
+    img.onerror = () => { img.hidden = true; };
+    if (item.thumbnail) img.src = item.thumbnail;
+    else img.hidden = true;
     const name = document.createElement('span');
     name.textContent = item.title;
     const byline = document.createElement('small');
@@ -510,9 +652,8 @@ $('review').onclick = () => {
     fragment.append(row);
   }
   $('reviewList').replaceChildren(fragment);
-  $('confirm').showModal();
   $('reviewList').scrollTop = 0;
-};
+}
 $('confirm').onclose = () => {
   $('reviewList').replaceChildren();
   review = [];
@@ -531,10 +672,11 @@ function downloadLinks(items, name = 'Watch Later') {
 }
 $('download').onclick = () => downloadLinks(review);
 async function restoreVideos(ids, expectedOwner, checking) {
-  if (!ids.length || ids.some(id => !/^[\w-]{11}$/.test(id)) ||
+  if (!ids.length || !ids.every(validVideoId) ||
       owner !== expectedOwner || loading || running || stale || emptyReason) {
     throw new Error('Refresh Watch Later before restoring.');
   }
+  if (!owner) throw new Error(ownerWarning);
   if (partial) throw new Error('Finish loading Watch Later with Check again before restoring.');
   const present = new Set(library.map(item => item.id));
   const missing = ids.filter(id => !present.has(id));
@@ -546,12 +688,13 @@ async function restoreVideos(ids, expectedOwner, checking) {
   let result;
   try {
     result = await session.restore(missing, expectedOwner);
-  } catch {
-    stale = true;
-    throw new Error('Check the YouTube tab and account, then refresh Watch Later before trying again.');
+  } catch (error) {
+    if (error.stale !== false) stale = true;
+    throw error;
   } finally {
     loading = false;
     lockControls();
+    syncPreferences();
     updateSelection();
   }
   if (result === 'unavailable') throw new Error('YouTube’s save action is unavailable. Refresh and try again.');
@@ -559,7 +702,7 @@ async function restoreVideos(ids, expectedOwner, checking) {
   checking();
   // Reload the companion rather than trusting an optimistic edit, retaining
   // the manager’s selections, filters and expected owner across the new scan.
-  await scan(true, '', true);
+  await scan('reload');
   if (stale || owner !== expectedOwner) {
     throw new Error('Couldn’t verify the updated playlist. Check the account and refresh Watch Later.');
   }
@@ -588,7 +731,7 @@ $('stop').onclick = () => {
   $('stop').disabled = true;
 };
 $('remove').onclick = async () => {
-  if (running || loading || stale || !$('confirm').open || !review.length) return;
+  if (!owner || running || loading || stale || !$('confirm').open || !review.length) return;
   const batch = review.slice();
   dismissFeedback();
   $('confirm').close();
@@ -606,55 +749,57 @@ $('remove').onclick = async () => {
     $('selectedInfo').textContent = 'Removing from Watch Later…';
   };
   progress(0);
-  let position = 0;
   let historyError = false;
-  const {removed, failures, fatal} = await removeBatch(batch, {
-    remove: id => session.remove(id, ++position, batch.length),
+  const warnings = [];
+  const {removed, failures} = await removeBatch(batch, {
+    remove: session.remove.bind(session),
     stopped: () => stopped || stale,
     report: async (item, result, done) => {
       if (result.ok) {
-        if (!await recordRemoval(owner, item)) historyError = true;
+        try { if (!await recordRemoval(owner, item)) historyError = true; }
+        catch { historyError = true; }
         selected.delete(item.id);
-        const card = root.querySelector('[data-index="' + shown.indexOf(item) + '"]');
+        removedChannels.add(item.channelKey);
+        for (const name of item.subjects || []) removedSubjects.add(name);
+        const card = $('video-' + item.id);
         if (card) card.hidden = true;
       }
       progress(done);
     },
   });
-  await session.finishRemoval();
+  try { await session.finishRemoval(); }
+  catch { stale = true; }
   source = source.filter(item => !removed.has(item.id));
   if (removed.size) {
     for (const id of removed) tracking.dates.delete(id);
     try {
       const reply = await chrome.runtime.sendMessage({
-        type:'latergrid:tracking', command:'forget', ids:[...removed]
+        type:'latergrid:tracking', command:'forget', owner, ids:[...removed]
       });
       if (!reply?.ok) throw new Error();
     } catch {
-      scanWarning += ' Could not clear all automatic dates for removed videos.';
+      warnings.push('Could not clear all automatic dates for removed videos.');
     }
   }
-  const updated = withoutVideos(prefs, removed);
-  if (!commit(updated)) {
-    prefs = updated;
+  if (removed.size && !commit(current => withoutVideos(current, removed))) {
+    prefs = withoutVideos(prefs, removed);
     buildLibrary();
-    scanWarning += ' Could not clear local dates and marks for removed videos.';
+    warnings.push('Could not clear local dates, marks and subjects for removed videos.');
   }
-  if (fatal) stale = true;
-  if (removed.size && !partial && !stale) {
-    facets.afterRemoval(batch.filter(item => removed.has(item.id)));
-  }
+  // Finish the edit session before reloading the companion. Keep the local
+  // result as a fallback if YouTube is unavailable or the owner has changed.
+  keepSelection = selected.size > 0;
   running = false;
-  lockControls();
-  refreshView();
-  const report = [videos(removed.size) + ' removed from Watch Later.'];
-  if (stopped && selected.size) report.push('Stopped at your request.');
-  if (selected.size) report.push(count(selected.size) + ' still selected.');
-  if (failures.length) report.push(failures.at(-1).reason);
-  else if (stale) report.push('Disconnected. Refresh to check the playlist.');
-  if (scanWarning) report.push(scanWarning);
-  if (historyError) report.push('Some history is temporary. Open history and save links before closing this window.');
-  notice(report.join(' '), historyError || !!failures.length || stale || !!scanWarning);
+  $('selectedCount').textContent = 'Refreshing Watch Later…';
+  $('selectedInfo').textContent = '';
+  await scan('reload');
+  if (scanWarning) warnings.push(scanWarning);
+  if (!stale && source.some(item => removed.has(item.id))) {
+    warnings.push('YouTube still lists some removed videos. Check the playlist before trying again.');
+  }
+  const report = batchSummary({removed:removed.size, remaining:selected.size, stopped,
+    failure:failures.at(-1)?.reason, stale, warnings, historyError});
+  notice(report.text, report.warning);
   $('noticeHistory').hidden = !removed.size;
   window.scrollTo({top: 0, behavior: 'instant'});
 };

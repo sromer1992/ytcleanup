@@ -47,6 +47,17 @@
     panel.append(info,stop);
     shadow.append(panel);
     document.body.append(host);
+    // The playlist may have thousands of links before the panel in tab order.
+    // Make the first plain Tab reach Stop. Subsequent Tab presses can leave it.
+    function focusStop(event) {
+      if (!event.isTrusted || event.key !== 'Tab' || event.altKey || event.metaKey || event.ctrlKey ||
+          event.shiftKey || event.composedPath().includes(host) || stopped || !host.isConnected) return;
+      event.preventDefault();
+      event.stopPropagation();
+      stop.focus({preventScroll:true});
+      document.removeEventListener('keydown', focusStop, true);
+    }
+    document.addEventListener('keydown', focusStop, true);
     return {
       get stopped() { return stopped; },
       show(position) {
@@ -57,7 +68,10 @@
         status.textContent = 'Removing video ' + position.toLocaleString() + ' of ' + total.toLocaleString();
       },
       owns: event => event.composedPath().includes(host),
-      close: () => host.remove()
+      close() {
+        document.removeEventListener('keydown', focusStop, true);
+        host.remove();
+      }
     };
   }
   globalThis.WLBatch = {create};

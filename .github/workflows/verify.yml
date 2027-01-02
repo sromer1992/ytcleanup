@@ -1,0 +1,57 @@
+name: Verify YT Cleanup
+on:
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: Create a draft release for this version tag after checks pass
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm run test:fixture
+      - run: npm run test:zip
+        env:
+          COLD_START: '1'
+      - name: Check reproducible archive
+        run: |
+          sha256sum dist/YT-Cleanup.zip > package.sha256
+          npm run package
+          sha256sum -c package.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YT-Cleanup
+          path: dist/YT-Cleanup.zip
+          if-no-files-found: error
+
+  draft:
+    if: inputs.draft && startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: YT-Cleanup
+      - name: Create an unpublished draft for the verified tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(unzip -p YT-Cleanup.zip manifest.json | jq -er .version)
+          test "v$version" = "$GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" YT-Cleanup.zip --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "YT Cleanup $GITHUB_REF_NAME" --generate-notes

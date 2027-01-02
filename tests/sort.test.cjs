@@ -6,6 +6,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '..', 'extension', 'sort.js'), 'utf8');
+const reader = fs.readFileSync(path.join(__dirname, '..', 'extension', 'reader.js'), 'utf8');
 const newest = 'Date added (newest)';
 const oldest = 'Date added (oldest)';
 
@@ -15,7 +16,7 @@ function fixture() {
   const f = {
     location: {href: 'https://www.youtube.com/playlist?list=WL'},
     rows: [{id: 'aaaaaaaaaaa'}, {id: 'bbbbbbbbbbb'}],
-    scripts: [], actions: [], open: false,
+    scripts: [], actions: [], open: false, chips:[], popups:[], owner:'/@fixture',
     tick() {},
     sorted(item) {
       for (const option of f.options) option.selected = item === option;
@@ -28,16 +29,17 @@ function fixture() {
     return {
       textContent, isConnected: true,
       getClientRects() { return this.hidden || (option && !f.open) ? [] : [{}]; },
-      getAttribute() { return this.aria || null; },
+      getAttribute(name) { return name === 'aria-label' ? this.aria || null : this[name] || null; },
       scrollIntoView() {},
       querySelector: () => null,
       closest(selector) {
+        if (selector === 'chip-bar-view-model') return this.chip;
         if (selector.includes('aria-selected') && this.selected) return this;
         if (selector.includes('[disabled]') && this.disabled) return this;
         return null;
       },
       click() {
-        f.actions.push(textContent);
+        f.actions.push(this.textContent);
         if (!option) f.open = true;
         else f.sorted(this);
       }
@@ -52,6 +54,33 @@ function fixture() {
     querySelectorAll: selector => selector.includes('tp-yt-paper-button') ? [f.trigger] : f.options,
   };
   f.menus = [f.menu];
+  f.useChip = mode => {
+    f.trigger.textContent = newest;
+    f.trigger['aria-expanded'] = 'false';
+    f.menus = [];
+    f.chips = [f.trigger];
+    f.trigger.chip = f.menu;
+    if (mode !== 'nested') f.menu.querySelectorAll = () => [];
+    const popup = Object.assign(element('',true),{
+      matches:()=>true, contains:el=>f.options.includes(el), querySelectorAll:()=>f.options
+    });
+    f.popups = [popup];
+    if (mode === 'linked') f.trigger['aria-controls']='sheet';
+    f.trigger.click = () => {
+      f.actions.push(f.trigger.textContent);
+      f.open = !f.open;
+      f.trigger['aria-expanded']=String(f.open);
+    };
+    for (const option of f.options) option.selected = option.textContent === newest;
+    f.sorted = item=>{
+      for (const option of f.options) option.selected = option === item;
+      f.trigger.textContent = item.textContent;
+      f.trigger['aria-expanded']='false';
+      f.rows.reverse();
+      f.open = false;
+    };
+    return popup;
+  };
   const context = vm.createContext({
     location: f.location, URL,
     document: {
@@ -60,13 +89,22 @@ function fixture() {
         events.get(type).add(handler);
       },
       removeEventListener(type, handler) { events.get(type).delete(handler); },
-      querySelectorAll: selector => selector.startsWith('script') ? f.scripts : f.menus,
+      getElementById:id=>id==='sheet' ? f.popups[0] : null,
+      querySelectorAll(selector) {
+        if (selector.startsWith('script')) return f.scripts;
+        if (selector.startsWith('ytd-popup-container')) return f.popups;
+        if (selector.includes('chip-bar-view-model')) return f.chips;
+        if (selector.startsWith('yt-sort-filter-sub-menu-renderer')) return f.menus;
+        throw Error('Unexpected selector ' + selector);
+      },
     },
     getComputedStyle: () => ({visibility: 'visible'}),
     Date: {now: () => clock},
     setTimeout(fn, ms) { clock += ms; f.tick(clock); fn(); },
-    WLReader: {rows: () => [...f.rows], videoId: row => row.id}
   });
+  vm.runInContext(reader,context);
+  Object.assign(context.WLReader,{ownerKey:()=>f.owner,rows:()=>[...f.rows],videoId:row=>row.id});
+  f.context = context;
   vm.runInContext(source, context);
   return Object.assign(f, context.WLSort);
 }
@@ -181,4 +219,100 @@ test('initial Watch Later metadata must explicitly match both the selected actio
   assert.equal(read(), '');
   f.scripts = [{textContent: 'var ytInitialData = (globalThis.executable = true);'}];
   assert.equal(f.current(), '');
+});
+
+test('chip ordering supports bound, nested and unambiguous new sheet menus', async () => {
+  for (const mode of ['nested','linked','sheet']) {
+    const f = fixture();
+    f.location.href = 'https://www.youtube.com/playlist/?hl=en&list=WL';
+    f.useChip(mode);
+    assert.equal(f.current(),'newest');
+    assert.equal((await f.apply('newest')).ok,true);
+    assert.deepEqual(f.actions,[]);
+    assert.equal((await f.apply('oldest')).ok,true,mode);
+    assert.equal(f.current(),'oldest');
+    assert.deepEqual(f.actions,[newest,oldest]);
+  }
+});
+
+test('unlinked, ambiguous, disabled, or preopened popups cannot receive sort clicks',async()=>{
+  for (const mode of ['wrong-link','conflicting-links','no-pair','duplicate','preopened','disabled','duplicate-trigger','stop']) {
+    const f=fixture();
+    const popup=f.useChip('sheet');
+    if (mode==='wrong-link') f.trigger['aria-controls']='unrelated';
+    if (mode==='conflicting-links') {
+      f.trigger['aria-controls']='sheet';
+      f.trigger['aria-owns']='unrelated';
+    }
+    if (mode==='no-pair') f.options[1].textContent='Date published (newest)';
+    if (mode==='duplicate') f.popups.push({...popup});
+    if (mode==='preopened') f.open=true;
+    if (mode==='disabled') f.options[2].disabled=true;
+    if (mode==='duplicate-trigger') f.chips.push({...f.trigger});
+    const result=await f.apply('oldest',()=>mode==='stop' && f.open);
+    assert.equal(result.ok,false,mode);
+    assert.ok(!f.actions.includes(oldest),mode);
+    assert.equal(f.open,mode==='preopened',mode);
+  }
+});
+
+test('no owner or an account change before selection prevents a playlist edit',async()=>{
+  for (const initial of ['','/@fixture']) {
+    const f=fixture();
+    f.owner=initial;
+    f.tick=()=>{ f.owner='/@other'; };
+    assert.equal((await f.apply('oldest')).ok,false);
+    assert.deepEqual(f.actions,initial ? ['Sort by'] : []);
+  }
+});
+
+test('an unchanged playlist needs a stable selected option plus matching visible trigger',async()=>{
+  const f=fixture();
+  f.useChip('nested');
+  const keepRows=f.rows.slice(), select=f.sorted;
+  f.sorted=item=>{ select(item); f.rows=keepRows; };
+  assert.equal((await f.apply('oldest')).ok,true);
+  assert.equal(f.current(),'oldest');
+});
+
+test('locale labels distinguish added date from publication date',async()=>{
+  for(const [trigger,added,published] of [
+    ['Sortieren nach','Hinzugefügt (älteste zuerst)','Veröffentlicht (älteste zuerst)'],
+    ['並べ替え','追加日（古い順）','公開日（古い順）'],
+    ['Trier par','Date d’ajout (la plus ancienne)','Date de publication (la plus ancienne)'],
+    ['Ordenar por','Fecha de añadido (más antiguos)','Fecha de publicación (más antiguos)']
+  ]) {
+    const f=fixture();
+    f.trigger.textContent=trigger;
+    f.options[0].textContent=published;
+    f.options[2].textContent=added;
+    assert.equal((await f.apply('oldest')).ok,true);
+    assert.deepEqual(f.actions,[trigger,added]);
+  }
+});
+
+test('scrolling may invalidate the trigger before opening it',async()=>{
+  const f=fixture();
+  let frames=0;
+  f.context.requestAnimationFrame=callback=>{ frames++; f.trigger.hidden=true; callback(); };
+  assert.equal((await f.apply('newest')).ok,false);
+  assert.equal(frames,2);
+  assert.deepEqual(f.actions,[]);
+});
+
+test('single-quoted initial lockup metadata is parsed once while row matches are rechecked',()=>{
+  const f=fixture();
+  f.menus=[];
+  let reads=0;
+  const data={contents:{
+    playlistVideoListRenderer:{playlistId:'WL',contents:f.rows.map(row=>({lockupViewModel:{contentId:row.id}}))},
+    sortFilterSubMenuRenderer:{subMenuItems:[{selected:true,title:newest,serviceEndpoint:{
+      playlistEditEndpoint:{playlistId:'WL',actions:[{action:'ACTION_SET_PLAYLIST_VIDEO_ORDER'}]}
+    }}]}
+  }};
+  f.scripts=[{get textContent(){ reads++; return "window['ytInitialData'] = "+JSON.stringify(data)+";"; }}];
+  assert.equal(f.current(),'newest');
+  f.rows.reverse();
+  assert.equal(f.current(),'');
+  assert.equal(reads,1);
 });

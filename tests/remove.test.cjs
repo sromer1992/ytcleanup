@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'extension', 'remove.js'), 'utf8');
+const readerSource = fs.readFileSync(path.join(__dirname, '..', 'extension', 'reader.js'), 'utf8');
 const video = 'v1234567890';
 const other = 'o1234567890';
 const label = 'Remove from Watch later';
@@ -20,17 +21,24 @@ function fixture(ids = [other, video]) {
     querySelector: () => null, getAttribute: () => null,
   };
   const state = {
-    items: [], opened: [], clicked: [],
+    items: [], opened: [], clicked: [], owner: '/@fixture', frames: 0, dismissed: 0,
     location: { href: 'https://www.youtube.com/playlist?list=WL' },
     open(row) { state.items = [item('Add to queue'), item(label), item('Remove from Library')]; },
     remove(row) { row.isConnected = false; },
     interfere() { handlers.get('pointerdown')({ isTrusted: true }); },
+    key(key) { handlers.get('keydown')({isTrusted:true, type:'keydown', key}); },
     tick() {},
   };
   let active;
   function item(textContent, extra = {}) {
     return {
       ...visible, textContent,
+      dispatchEvent(event) {
+        if (event.type === 'keydown' && event.key === 'Escape') {
+          state.dismissed++;
+          state.items = [];
+        }
+      },
       click() {
         state.clicked.push([active?.id, textContent]);
         state.items = [];
@@ -57,6 +65,8 @@ function fixture(ids = [other, video]) {
   });
   const context = vm.createContext({
     URL, Date: { now: () => now }, location: state.location,
+    KeyboardEvent: class { constructor(type, init) { Object.assign(this, {type}, init); } },
+    requestAnimationFrame(callback) { state.frames++; callback(); },
     setTimeout: (fn, ms) => { now += ms; state.tick(now); fn(); },
     getComputedStyle: () => ({ visibility: 'visible' }),
     document: {
@@ -64,8 +74,10 @@ function fixture(ids = [other, video]) {
       removeEventListener: key => handlers.delete(key),
       querySelectorAll: () => [{ querySelectorAll: () => state.items }],
     },
-    WLReader: { rows: () => state.rows.filter(row => row.isConnected), videoId: row => row.id },
   });
+  vm.runInContext(readerSource, context);
+  Object.assign(context.WLReader, { rows: () => state.rows.filter(row => row.isConnected),
+    videoId: row => row.id, ownerKey: () => state.owner });
   vm.runInContext(source, context);
   state.tabHidden = value => {
     context.document.hidden = value;
@@ -155,7 +167,7 @@ test('recognizes a delayed localized menu and skips hidden, stale items', async 
   f.items = [f.item(label, { getClientRects: () => [] })];
   f.open = () => {};
   const german = 'Aus „Später ansehen“ entfernen';
-  f.tick = now => { if (now === 180) f.items.push(f.item(german)); };
+  f.tick = now => { if (f.opened.length && now === 480) f.items.push(f.item(german)); };
   assert.ok((await f.removeOne(video)).ok);
   assert.deepEqual(f.clicked, [[video, german]]);
 });
@@ -231,7 +243,75 @@ test('a no-op, temporary redraw or vanished list is not proof of removal, and ne
 test('while confirmation is pending another removal cannot run, and Stop still accounts for the clicked row', async () => {
   const f = fixture();
   const pending = f.removeOne(video, () => f.clicked.length > 0);
+  for (let turn = 0; turn < 10 && !f.clicked.length; turn++) await Promise.resolve();
+  assert.equal(f.clicked.length,1);
   assert.equal((await f.removeOne(other)).ok, false);
   assert.ok((await pending).ok);
   assert.deepEqual(f.clicked, [[video, label]]);
+});
+
+test('continuations preserve confirmation only when original survivors are still in order', async () => {
+  const third = 'p1234567890';
+  for (const mode of ['append','same-count','replacement','reordered','reappeared','owner','rebound','last']) {
+    const f = fixture(mode === 'last' ? [video] : [other,video,third]);
+    f.remove = row => {
+      row.isConnected = false;
+      const appended = {id:'n1234567890', isConnected:true};
+      f.rows.push(appended);
+      if (mode === 'append') f.rows.push({id:'a1234567890',isConnected:true});
+      if (mode === 'replacement') f.rows[0].id = 'x1234567890';
+      if (mode === 'reordered') f.rows.reverse();
+      if (mode === 'reappeared') f.tick = () => { appended.id = video; };
+      if (mode === 'owner') f.owner = '/@another';
+      if (mode === 'rebound') {
+        row.isConnected = true;
+        row.id = 'x1234567890';
+      }
+    };
+    const result = await f.removeOne(video);
+    assert.equal(result.ok, ['append','same-count'].includes(mode),mode);
+    assert.equal(f.frames,2);
+    assert.deepEqual(f.clicked,[[video,label]]);
+  }
+});
+
+test('owner loss, stop and unrecognized labels dismiss only our popup without clicking a command', async () => {
+  for (const mode of ['owner','stop','unrecognized','missing']) {
+    const f = fixture();
+    if (mode === 'missing') f.owner = '';
+    f.open = () => {
+      f.items = [f.item(mode === 'unrecognized' ? 'Remove from Library' : label)];
+      if (mode === 'owner') f.owner = '';
+    };
+    assert.equal((await f.removeOne(video,()=>mode === 'stop' && f.opened.length)).fatal,true);
+    assert.equal(f.dismissed,mode === 'missing' ? 0 : 1);
+    assert.equal(f.items.length,0);
+    assert.deepEqual(f.clicked,[]);
+  }
+});
+
+test('Tab can reach the stop panel but unrelated keys still halt the click', async () => {
+  for (const key of ['Tab', 'Enter']) {
+    const f = fixture();
+    f.open = () => { f.items.push(f.item(label)); f.key(key); };
+    assert.equal((await f.removeOne(video)).ok, key === 'Tab');
+  }
+});
+
+test('localized menu items are exact matches and translated quick-delete tooltips are never clicked', async () => {
+  for (const localized of [
+    '나중에 볼 동영상에서 삭제','Удалить из «Смотреть позже»','Usuń z „Do obejrzenia”',
+    '“Daha sonra izle” listesinden kaldır','إزالة من "المشاهدة لاحقًا"','"बाद में देखें" से हटाएं',
+    'Remover de Ver mais tarde','Supprimer de « Regarder plus tard »',
+  ]) {
+    const f = fixture();
+    f.open = () => { f.items = [f.item(localized)]; };
+    assert.equal((await f.removeOne(video)).ok, true, localized);
+    assert.deepEqual(f.clicked, [[video,localized]]);
+    const g = fixture();
+    const [trigger] = g.rows[1].querySelectorAll();
+    trigger.getAttribute = name => name === 'title' ? localized : 'More options';
+    assert.equal((await g.removeOne(video)).ok, false, localized);
+    assert.deepEqual(g.opened,[]);
+  }
 });

@@ -19,9 +19,13 @@ You’ll need Chrome 116 or later on a computer.
 3. Click **Load unpacked** and select the extracted folder.
 4. Sign in to YouTube, then click **Extensions → YT Cleanup** in Chrome.
 
+## Filter by subject
+
+Open **Settings**, turn on **Automatic subject detection** and click **Save**. Choose **All subjects** to filter the list. Click a subject under a video to change it or add your own.
+
 ## Remove videos
 
-Tick the videos you want to remove, click **Remove selected** and confirm. Keep the YouTube tab visible until it’s done.
+Tick the videos you want to remove, click **Remove selected** and confirm. Keep the YouTube tab visible until it’s done. The list refreshes automatically. If removal stops early, the remaining videos stay ticked.
 
 ## Restore removed videos
 
@@ -32,4 +36,4 @@ Open **History** and click **Restore** next to a video, or tick a few and click 
   <a href="docs/screenshots/restore.png"><img src="docs/screenshots/restore.png" alt="Select two videos in removal history and restore them together" width="49%"></a>
 </p>
 
-[Help and updates](https://github.com/sromer1992/ytcleanup/blob/main/docs/guide.md) · [Release notes](https://github.com/sromer1992/ytcleanup/releases/latest) · [Icon by Lucide](https://lucide.dev/icons/list-video)
+[Help and updates](docs/guide.md) · [Privacy](PRIVACY.md) · [MIT licence](LICENSE) · [Release notes](https://github.com/sromer1992/ytcleanup/releases/latest) · [Icon by Lucide](https://lucide.dev/icons/list-video)

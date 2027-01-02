@@ -12,6 +12,7 @@ test('preflight skips present videos and requires the same signed-in playlist ow
   const state = {signedOut:false};
   const globals = {
     URL, location:{href:wl}, WLReader:{
+      watchLater:()=>globals.location.href === wl,
       ownerKey:()=>'/@fixture', rows:()=>[{id}], videoId:row=>row.id, pageState:()=>state
     }
   };
@@ -20,6 +21,9 @@ test('preflight skips present videos and requires the same signed-in playlist ow
   assert.deepEqual(Array.from(check([second], '/@fixture')),[second]);
   assert.deepEqual(Array.from(check([third,id,second,third,id], '/@fixture')),[third,second]);
   assert.equal(check([second], '/@other'),null);
+  globals.WLReader.ownerKey = () => '';
+  assert.equal(check([second], ''),null);
+  globals.WLReader.ownerKey = () => '/@fixture';
   state.signedOut = true;
   assert.equal(check([second], '/@fixture'),null);
   state.signedOut = false;
@@ -57,7 +61,7 @@ function page({href=wl, resolver, response, missing=false}={}) {
     default_base_module_set:resolver ? {unrelated:class {}, renamed:Handler} : {}
   };
   globals.window = globals;
-  return {app, events, calls, add:runInNewContext('(' + addToWatchLater.toString() + ')', globals)};
+  return {app, globals, events, calls, add:runInNewContext('(' + addToWatchLater.toString() + ')', globals)};
 }
 
 test('restore sends one fixed Watch Later addition through the native handler and requires verification', async () => {
@@ -83,8 +87,11 @@ test('bulk restore sends one playlist edit with distinct videos in selection ord
 test('explicit failures and ambiguous native outcomes never trigger a second add', async () => {
   for (const [resolver, status] of [
     [(cmd, c) => c.onServerError(cmd, {error:{code:403}}), 'rejected'],
-    [() => {}, 'check'],
-    [() => { throw new Error('Lost reply'); }, 'check']
+    [(cmd, c) => c.onSuccess(cmd, {status:'STATUS_FAILED'}), 'rejected'],
+    [(cmd, c) => c.onSuccess({status:'STATUS_FAILED'}), 'rejected'],
+    [() => ({status:'STATUS_FAILED'}), 'rejected'],
+    [() => {}, 'uncertain'],
+    [() => { throw new Error('Lost reply'); }, 'uncertain']
   ]) {
     const p = page({resolver});
     assert.equal(await p.add([id]), status);
@@ -93,10 +100,22 @@ test('explicit failures and ambiguous native outcomes never trigger a second add
   }
 });
 
+test('direct Promise responses handle failed, rejected and successful requests without retries', async () => {
+  for (const [status,expected] of [['STATUS_FAILED','rejected'],['STATUS_SUCCEEDED','check'],[null,'uncertain']]) {
+    const p = page({resolver:()=>{}});
+    p.globals.default_base_module_set.renamed.prototype.resolveCommandAsync = async () => {
+      if (!status) throw new Error('Lost reply');
+      return {status};
+    };
+    assert.equal(await p.add([id]),expected);
+    assert.equal(p.events.length,0);
+  }
+});
+
 test('without a native resolver, restore requests the same edit through the app once', async () => {
-  for (const response of [{status:'STATUS_SUCCEEDED'}, {error:{code:403}}]) {
-    const p = page({response});
-    assert.equal(await p.add([id]), response.error ? 'rejected' : 'check');
+  for (const response of [{status:'STATUS_SUCCEEDED'}, {status:'STATUS_FAILED'}, {error:{code:403}}]) {
+    const p = page({response,href:'https://www.youtube.com/playlist/?hl=en&list=WL'});
+    assert.equal(await p.add([id]), response.status === 'STATUS_SUCCEEDED' ? 'check' : 'rejected');
     assert.equal(p.events.length, 1);
     const [{type, detail}] = p.events;
     assert.equal(type, 'yt-action');
@@ -109,9 +128,31 @@ test('without a native resolver, restore requests the same edit through the app 
   }
 });
 
+test('throwing module getters and an unhandled legacy action fail before waiting for a reply', async () => {
+  const p = page();
+  let waits = 0;
+  p.globals.setTimeout = fn => { waits++; fn(); };
+  p.globals.default_base_module_set = {get broken() { throw Error('Read failure'); }};
+  assert.equal(await p.add([id]), 'unavailable');
+  assert.equal(p.events.length, 0);
+  p.globals.default_base_module_set = {};
+  p.app.dispatchEvent = event => { p.events.push(event); };
+  assert.equal(await p.add([id]), 'unavailable');
+  assert.equal(p.events.length, 1);
+  assert.equal(waits, 0);
+});
+
+test('an unresolved native request has a deadline and is never sent twice', async () => {
+  const p = page({resolver:()=>new Promise(()=>{})});
+  p.globals.setTimeout = fn => { fn(); };
+  assert.equal(await p.add([id]), 'uncertain');
+  assert.equal(p.calls.length, 1);
+  assert.equal(p.events.length, 0);
+});
+
 test('empty or invalid batches, wrong origins, other playlists and missing app cannot dispatch', async () => {
   for (const [videos, context] of [
-    [[],{}], [id,{}], [null,{}], [[''],{}], [[id,42],{}],
+    [[],{}], [id,{}], [null,{}], [[''],{}], [[id,42],{}], [Array(51).fill(id),{}],
     [[id,'test_000001&list=PL',second],{}], [[id],{missing:true}],
     [[id],{href:wl.replace('www.youtube.com','example.com')}],
     [[id],{href:wl.replace('/playlist','/watch')}], [[id],{href:wl.replace('WL','PL')}],

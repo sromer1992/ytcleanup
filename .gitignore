@@ -7,6 +7,10 @@ __pycache__/
 *.csv
 *.log
 /.preview-assets/
+/YT Cleanup-*/
+/dist/
+/archive/
+/coverage/
 /LaterGrid-*/
 /*.png
 /Watch later - YouTube*

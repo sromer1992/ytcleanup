@@ -34,102 +34,233 @@ const WLTracker = (() => {
     } catch { return []; }
   }
 
+  const pendingKey = 'ytcleanup.pendingEdits';
+  const validDay = day => typeof day === 'string' && /^\d{4}-\d\d-\d\d$/.test(day) &&
+    Number.isFinite(Date.parse(day)) && new Date(day).toISOString().startsWith(day);
+  const validOwner = owner => typeof owner === 'string' && owner.length < 1024;
+  const dateOf = stamp => {
+    const day = new Date(stamp);
+    const two = n => String(n).padStart(2,'0');
+    return [day.getFullYear(),two(day.getMonth()+1),two(day.getDate())].join('-');
+  };
+
+  // Preserve 1.5.0's single-owner format. If another save arrives while a
+  // playlist already has a date, keep its provisional date separate. Never
+  // overwrite another owner's date just because the video ID is the same.
+  function unpack(record) {
+    const dates = new Map();
+    const other = Array.isArray(record?.others) ? record.others : [];
+    for (const item of [record, ...other]) {
+      if (validDay(item?.date) && (item.owner === undefined || validOwner(item.owner))) {
+        dates.set(item.owner || '', item.date);
+      }
+    }
+    return dates;
+  }
+  function pack(dates) {
+    const [first, ...others] = [...dates].map(([owner,date]) => owner ? {date,owner} : {date});
+    return others.length ? {...first,others} : first;
+  }
+
   function install() {
     const store = chrome.storage.local;
+    const session = chrome.storage.session;
     const requests = new Map();
-    const latest = new Map();
-    let serial = 0;
-    let clearedThrough = 0;
+    let cachedKeys;
     let enabled;
     let writeError = false;
-    let queue = store.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'})
-      .then(() => store.get(setting))
-      .then(data => { enabled = data[setting] !== false; })
-      .catch(() => { enabled = false; writeError = true; });
+    let queue = Promise.resolve();
+
+    // Keep only the minimum needed to match a request across MV3 worker
+    // shutdown. Session data is restricted to trusted contexts and is cleared
+    // on browser exit. Request URLs, headers and bodies are never stored.
+    async function checkpoint() {
+      if (!session) return;
+      try {
+        if (requests.size) await session.set({[pendingKey]:[...requests]});
+        else await session.remove(pendingKey);
+      } catch { writeError = true; } // in-memory matching still works
+    }
+    async function initialize() {
+      if (enabled !== undefined) return;
+      await store.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
+      const active = (await store.get(setting))[setting] !== false;
+      const pending = session && (await session.get(pendingKey))[pendingKey];
+      if (active && Array.isArray(pending)) {
+        for (const pair of pending.slice(-128)) {
+          if (!Array.isArray(pair)) continue;
+          const [id, request] = pair;
+          if (typeof id === 'string' && request?.expires > Date.now() && validDay(request.date) &&
+              validOwner(request.owner) &&
+              Array.isArray(request.edits) && request.edits.every(edit =>
+                Array.isArray(edit) && validId(edit[0]) && typeof edit[1] === 'boolean')) {
+            requests.set(id, request);
+          }
+        }
+      }
+      enabled = active;
+      writeError = false;
+      if (pending && requests.size !== pending.length) await checkpoint();
+    }
     function enqueue(task) {
-      const result = queue.then(task);
+      const result = queue.then(initialize).then(task);
       queue = result.catch(() => { writeError = true; });
       return result;
     }
+    // Retry initialization on the next event if Chrome was not ready.
+    void enqueue(() => {});
 
-    const discard = details => { requests.delete(details.requestId); };
+    // Older Chrome versions lack getKeys. Enumerate once per worker in that
+    // case and maintain the index here, the sole writer of save-date records.
+    async function dateKeys() {
+      const isDateKey = name => name.startsWith(prefix) && validId(name.slice(prefix.length));
+      if (store.getKeys) return (await store.getKeys()).filter(isDateKey);
+      cachedKeys ??= new Set(Object.keys(await store.get(null)).filter(isDateKey));
+      return [...cachedKeys];
+    }
+    async function update(data, changes) {
+      const writes = {};
+      const removals = [];
+      for (const [id, dates] of changes) {
+        const name = key(id);
+        if (dates.size) writes[name] = pack(dates);
+        else if (data[name]) removals.push(name);
+      }
+      if (removals.length) {
+        await store.remove(removals);
+        for (const name of removals) cachedKeys?.delete(name);
+      }
+      const names = Object.keys(writes);
+      if (names.length) {
+        await store.set(writes);
+        for (const name of names) cachedKeys?.add(name);
+      }
+      if (changes.size) writeError = false;
+    }
+    // Completed newer actions supersede only the same IDs on older requests.
+    // This also persists ordering when two completions straddle a restart.
+    function suppress(ids, before, owner) {
+      for (const [id, request] of requests) {
+        if (id === before) break;
+        // A provisional edit and a document-verified edit can belong to
+        // different accounts, even for the same video and browser profile.
+        if (request.owner !== owner) continue;
+        request.edits = request.edits.filter(([video]) => !ids.has(video));
+        if (!request.edits.length) requests.delete(id);
+      }
+    }
     chrome.webRequest.onBeforeRequest.addListener(details => {
       if (enabled === false) return;
       const edits = changes(details);
-      if (edits.length) requests.set(details.requestId, {edits, at:details.timeStamp, sequence:++serial});
+      if (!edits.length) return;
+      const {requestId,timeStamp,tabId,documentId} = details;
+      const date = dateOf(timeStamp);
+      if (!validDay(date)) return;
+      enqueue(async () => {
+        if (!enabled) return;
+        for (const [id, request] of requests) if (request.expires < Date.now()) requests.delete(id);
+        if (requests.size >= 128) requests.delete(requests.keys().next().value);
+        // Only the original Watch Later document can vouch for its owner.
+        // Ordinary video pages have no bridge and remain provisional.
+        let owner = '';
+        if (documentId) {
+          try {
+            const result = await chrome.tabs.sendMessage(tabId,'latergrid:tracking-owner',{documentId});
+            if (validOwner(result?.owner)) owner = result.owner;
+          } catch { /* No receiver in this document. */ }
+        }
+        requests.set(requestId, {edits, date, owner, expires:Date.now() + 600000});
+        await checkpoint();
+      });
     }, filter, ['requestBody']);
+    function finish({requestId}, success) {
+      enqueue(async () => {
+        const request = requests.get(requestId);
+        if (!request) return;
+        const ids = new Set(request.edits.map(([id]) => id));
+        if (success) suppress(ids, requestId,request.owner);
+        requests.delete(requestId);
+        try {
+          if (!enabled || !success || request.expires < Date.now()) return;
+          const data = await store.get([...ids].map(key));
+          const edits = new Map();
+          for (const [id, add] of request.edits) {
+            const dates = unpack(data[key(id)]);
+            // The request body alone carries no trustworthy owner. Never
+            // discard another account’s record for an unscoped removal.
+            if (add) dates.set(request.owner, request.date);
+            else dates.delete(request.owner);
+            edits.set(id, dates);
+          }
+          await update(data,edits);
+        } finally { await checkpoint(); }
+      });
+    }
+    const discard = details => finish(details,false);
     chrome.webRequest.onErrorOccurred.addListener(discard, filter);
     chrome.webRequest.onBeforeRedirect.addListener(discard, filter);
-    chrome.webRequest.onCompleted.addListener(details => {
-      const request = requests.get(details.requestId);
-      discard(details);
-      if (!request || details.statusCode < 200 || details.statusCode >= 300) return;
-      const {edits, at, sequence} = request;
-      enqueue(async () => {
-        if (!enabled || sequence <= clearedThrough) return;
-        const adds = {};
-        const removals = [];
-        for (const [id, add] of edits) {
-          // A delayed response to an earlier click must not undo a newer one.
-          if ((latest.get(id) || 0) >= sequence) continue;
-          latest.set(id, sequence);
-          if (add) {
-            const day = new Date(at);
-            const two = n => String(n).padStart(2,'0');
-            adds[key(id)] = {date:[day.getFullYear(),two(day.getMonth()+1),two(day.getDate())].join('-')};
-          } else removals.push(key(id));
-        }
-        if (Object.keys(adds).length) await store.set(adds);
-        if (removals.length) await store.remove(removals);
-      });
-    }, filter);
+    chrome.webRequest.onCompleted.addListener(details =>
+      finish(details,details.statusCode >= 200 && details.statusCode < 300), filter);
 
-    // An HTTP 2xx is provisional. Only surface an observed date when a
-    // Watch Later scan also contains that ID. Bind the first matching owner.
-    async function read(ids, owner) {
-      const data = await store.get(null);
+    // Use only this playlist's IDs on ordinary reads. An explicit clear or
+    // complete, unfiltered scan can also retire absent dates for this owner.
+    async function read(ids, owner, {clear = false, complete = false, command}) {
+      const forget = command === 'forget';
+      const names = clear || (complete && owner) ? await dateKeys() : [...ids].map(key);
+      const data = names.length ? await store.get(names) : {};
       const dates = [];
-      const bind = {};
-      let total = 0;
-      for (const [name, record] of Object.entries(data)) {
-        if (!name.startsWith(prefix)) continue;
-        total++;
+      const edits = new Map();
+      for (const [name,record] of Object.entries(data)) {
         const id = name.slice(prefix.length);
-        if (!ids.has(id) || (record.owner && record.owner !== owner)) continue;
-        if (!record.owner && owner) bind[name] = {...record, owner};
-        dates.push([id, record.date]);
+        const values = unpack(record);
+        if (!values.size) continue;
+        const present = ids.has(id);
+        if (clear || forget || !present) {
+          // Clear only this owner's confirmed record. A provisional entry
+          // alongside it may be a later save in a different account.
+          if (values.delete(owner)) edits.set(id,values);
+          continue;
+        }
+        if (owner && values.has('') && !values.has(owner)) {
+          values.set(owner, values.get(''));
+          values.delete('');
+          edits.set(id,values);
+        }
+        if (values.has(owner)) dates.push([id,values.get(owner)]);
       }
-      if (Object.keys(bind).length) await store.set(bind);
-      return {dates, total, enabled, writeError};
+      await update(data,edits);
+      if (forget) return {ok:true};
+      return {dates,total:dates.length,enabled,writeError};
     }
 
     chrome.runtime.onMessage.addListener((msg, sender, respond) => {
       if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('manager.html') ||
           msg?.type !== 'latergrid:tracking') return;
-      const through = serial;
+      const {command, owner = ''} = msg;
+      if (!['read','forget','configure'].includes(command) || !Array.isArray(msg.ids) ||
+          !validOwner(owner) || (command === 'configure' && typeof msg.enabled !== 'boolean')) {
+        respond({error:true});
+        return true;
+      }
+      const ids = new Set(msg.ids.filter(validId));
       enqueue(async () => {
-        const ids = new Set((msg.ids || []).filter(validId));
-        if (msg.command === 'forget') {
-          for (const id of ids) latest.set(id, through);
-          if (ids.size) await store.remove([...ids].map(key));
-          return {ok:true};
+        if (command === 'forget') {
+          suppress(ids,undefined,owner);
+          await checkpoint();
+          return read(ids,owner,{command});
         }
-        if (msg.command === 'configure') {
-          if (typeof msg.enabled !== 'boolean') throw new Error('Missing tracking preference.');
+        if (command === 'configure') {
           await store.set({[setting]:msg.enabled});
           enabled = msg.enabled;
-          if (!enabled || msg.clear) {
-            clearedThrough = through;
-            for (const [id, request] of requests) if (request.sequence <= through) requests.delete(id);
-          }
-          if (msg.clear) {
-            const keys = Object.keys(await store.get(null)).filter(name => name.startsWith(prefix));
-            if (keys.length) await store.remove(keys);
-            latest.clear();
+          if (!enabled || msg.clear === true) {
+            if (!enabled) requests.clear();
+            else suppress(ids,undefined,owner);
+            await checkpoint();
           }
           writeError = false;
         }
-        return read(ids, msg.owner || '');
+        return read(ids,owner,{command,clear:command === 'configure' && msg.clear === true,
+          complete:command === 'read' && msg.complete === true});
       }).then(respond, () => respond({error:true}));
       return true;
     });
