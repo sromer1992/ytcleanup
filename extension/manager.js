@@ -2,7 +2,7 @@ import {Session} from './session.js';
 import {statuses, prepare, filterLibrary, totalTime, setSelection, videoURL, removeBatch} from './library.js';
 import {loadPreferences, savePreferences, withoutVideos, displayDate} from './preferences.js';
 import {createFilters} from './filters.js';
-import {recordRemoval, setupHistory} from './history.js';
+import {beginRemoval, settleRemovals, setupHistory} from './history.js';
 
 const $ = id => document.getElementById(id);
 const filters = document.querySelectorAll('[data-filter]');
@@ -28,6 +28,7 @@ let stale = false;
 let review = [];
 let emptyReason = '';
 let scanWarning = '';
+let settled = 0;
 let partial = false;
 let hiddenCount = 0;
 let feedbackTimer;
@@ -318,6 +319,7 @@ async function scan(resume = false, direction = '', reload = false) {
   stale = false;
   partial = false;
   emptyReason = scanWarning = '';
+  settled = 0;
   if (!resume) {
     hiddenCount = 0;
     source = [];
@@ -360,6 +362,11 @@ async function scan(resume = false, direction = '', reload = false) {
       scanWarning += 'Saved marks and dates could not be loaded. ';
     }
     try {
+      settled = await settleRemovals(owner, new Set(items.map(item => item.id)), complete);
+    } catch {
+      scanWarning += 'Could not check your last removal against History. ';
+    }
+    try {
       await readTracking();
       if (tracking.writeError) scanWarning += 'Some automatic dates could not be saved. ';
     } catch {
@@ -397,7 +404,10 @@ async function scan(resume = false, direction = '', reload = false) {
   } finally {
     loading = false;
     $('clear').disabled = false;
-    notice(scanWarning, true);
+    const found = settled ? videos(settled) + ' from an interrupted removal ' + (settled === 1 ? 'has' : 'have') +
+      ' left Watch Later. You can restore ' + (settled === 1 ? 'it' : 'them') + ' from History. ' : '';
+    notice(found + scanWarning, !!scanWarning);
+    $('noticeHistory').hidden = !settled;
     lockControls();
     refreshView();
   }
@@ -608,15 +618,25 @@ $('remove').onclick = async () => {
   progress(0);
   let position = 0;
   let historyError = false;
+  let uncertain = false;
+  let draft;
   const {removed, failures, fatal} = await removeBatch(batch, {
-    remove: id => session.remove(id, ++position, batch.length),
+    remove: async id => {
+      draft = await beginRemoval(owner, batch[position]);
+      const result = await session.remove(id, ++position, batch.length);
+      if (!result.ok && !result.uncertain) await draft.discard();
+      return result;
+    },
     stopped: () => stopped || stale,
     report: async (item, result, done) => {
       if (result.ok) {
-        if (!await recordRemoval(owner, item)) historyError = true;
+        if (!await draft.confirm()) historyError = true;
         selected.delete(item.id);
         const card = root.querySelector('[data-index="' + shown.indexOf(item) + '"]');
         if (card) card.hidden = true;
+      } else if (result.uncertain) {
+        uncertain = true;
+        if (!draft.keep()) historyError = true;
       }
       progress(done);
     },
@@ -652,6 +672,7 @@ $('remove').onclick = async () => {
   if (selected.size) report.push(count(selected.size) + ' still selected.');
   if (failures.length) report.push(failures.at(-1).reason);
   else if (stale) report.push('Disconnected. Refresh to check the playlist.');
+  if (uncertain) report.push('If the last video was removed, it will be in History after you refresh.');
   if (scanWarning) report.push(scanWarning);
   if (historyError) report.push('Some history is temporary. Open history and save links before closing this window.');
   notice(report.join(' '), historyError || !!failures.length || stale || !!scanWarning);
