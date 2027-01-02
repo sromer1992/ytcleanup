@@ -4,7 +4,7 @@ import {loadPreferences, updatePreferences, withoutVideos, displayDate, changeMa
 import {batchSummary, reconcileSelection, pageRange, searchHandler, selectAllShortcut, showPages} from './view.js';
 import {createFilters} from './filters.js';
 import {createSubjectUI, settingKey} from './subject-ui.js';
-import {recordRemoval, setupHistory} from './history.js';
+import {beginRemoval, settleRemovals, setupHistory} from './history.js';
 
 const $ = id => document.getElementById(id);
 const filters = document.querySelectorAll('[data-filter]');
@@ -40,6 +40,7 @@ let stale = false;
 let review = [];
 let emptyReason = '';
 let scanWarning = '';
+let settled = 0;
 let partial = false;
 let hiddenCount = 0;
 let feedbackTimer;
@@ -419,6 +420,11 @@ function lockControls() {
   document.body.classList.toggle('loading', loading);
 }
 
+function settledText() {
+  return settled && videos(settled) + ' from an interrupted removal ' + (settled === 1 ? 'has' : 'have') +
+    ' left Watch Later. You can restore ' + (settled === 1 ? 'it' : 'them') + ' from History.';
+}
+
 async function scan(mode = 'fresh', direction = '') {
   const resume = mode !== 'fresh';
   if (loading || running) return;
@@ -427,6 +433,7 @@ async function scan(mode = 'fresh', direction = '') {
   stale = false;
   partial = false;
   emptyReason = scanWarning = '';
+  settled = 0;
   if (!resume) {
     hiddenCount = 0;
     source = [];
@@ -476,6 +483,11 @@ async function scan(mode = 'fresh', direction = '') {
       scanWarning += 'Saved preferences could not be loaded. ';
     }
     try {
+      if (owner) settled = await settleRemovals(owner, new Set(items.map(item => item.id)), complete);
+    } catch {
+      scanWarning += 'Could not check your last removal against History. ';
+    }
+    try {
       await readTracking('read', {complete:!!owner && complete && verifiedTotal === true && !gap && !reason &&
         items.every(item => item.id && !item.unavailable)});
       if (tracking.writeError) scanWarning += 'Some automatic dates could not be saved. ';
@@ -521,7 +533,8 @@ async function scan(mode = 'fresh', direction = '') {
   } finally {
     loading = false;
     $('clear').disabled = false;
-    notice(scanWarning, true);
+    notice([settledText(), scanWarning].filter(Boolean).join(' '), !!scanWarning);
+    $('noticeHistory').hidden = !settled;
     lockControls();
     refreshView();
     syncPreferences();
@@ -750,19 +763,29 @@ $('remove').onclick = async () => {
   };
   progress(0);
   let historyError = false;
+  let uncertain = false;
+  let draft;
   const warnings = [];
   const {removed, failures} = await removeBatch(batch, {
-    remove: session.remove.bind(session),
+    remove: async (id, position, total) => {
+      draft = await beginRemoval(owner, batch[position - 1]);
+      const result = await session.remove(id, position, total);
+      if (!result.ok && !result.uncertain) await draft.discard();
+      return result;
+    },
     stopped: () => stopped || stale,
     report: async (item, result, done) => {
       if (result.ok) {
-        try { if (!await recordRemoval(owner, item)) historyError = true; }
+        try { if (!await draft.confirm()) historyError = true; }
         catch { historyError = true; }
         selected.delete(item.id);
         removedChannels.add(item.channelKey);
         for (const name of item.subjects || []) removedSubjects.add(name);
         const card = $('video-' + item.id);
         if (card) card.hidden = true;
+      } else if (result.uncertain) {
+        uncertain = true;
+        if (!draft.keep()) historyError = true;
       }
       progress(done);
     },
@@ -793,6 +816,8 @@ $('remove').onclick = async () => {
   $('selectedCount').textContent = 'Refreshing Watch Later…';
   $('selectedInfo').textContent = '';
   await scan('reload');
+  if (settled) warnings.push(settledText());
+  else if (uncertain && (stale || partial)) warnings.push('If the last video was removed, it will be in History once your whole playlist loads.');
   if (scanWarning) warnings.push(scanWarning);
   if (!stale && source.some(item => removed.has(item.id))) {
     warnings.push('YouTube still lists some removed videos. Check the playlist before trying again.');
@@ -800,7 +825,7 @@ $('remove').onclick = async () => {
   const report = batchSummary({removed:removed.size, remaining:selected.size, stopped,
     failure:failures.at(-1)?.reason, stale, warnings, historyError});
   notice(report.text, report.warning);
-  $('noticeHistory').hidden = !removed.size;
+  $('noticeHistory').hidden = !removed.size && !settled;
   window.scrollTo({top: 0, behavior: 'instant'});
 };
 scan();

@@ -1,18 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {recordRemoval, readHistory, clearHistory} from '../extension/history.js';
+import {beginRemoval, settleRemovals, readHistory, clearHistory} from '../extension/history.js';
 import {removeBatch} from '../extension/library.js';
 
 const item = {id:'test_000000', title:'One', channel:'Studio', duration:'4:47'};
 
-function useStorage(t, set) {
-  globalThis.chrome = {storage:{local:{set}}};
+const recordRemoval = async (owner, video) => (await beginRemoval(owner, video)).confirm();
+
+function useStorage(t, set, remove = async () => {}) {
+  globalThis.chrome = {storage:{local:{set,remove}}};
   t.after(() => { delete globalThis.chrome; });
 }
 
 test('each removal gets a separate recovery link, with no extra playback or account data', async t => {
   const stored = {};
-  useStorage(t, async values => Object.assign(stored,values));
+  useStorage(t, async values => Object.assign(stored,values),
+    async keys => { for (const key of keys) delete stored[key]; });
   const start = Date.now();
   for (const owner of ['/@one','/@one','/@two']) {
     assert.equal(await recordRemoval(owner, {...item, progress:53, added:'2026-01-20'}), true);
@@ -101,6 +104,48 @@ test('history byte guard refuses new permanent writes without evicting old entri
   assert.equal(await recordRemoval('/@one',item),true);
   assert.equal(Object.keys(records).length,2);
   await clearHistory('/@one');
+});
+
+const kinds = records => Object.keys(records).map(key => key.split('.')[1]);
+
+test('the details are saved before the click and dropped when nothing was removed', async t => {
+  const {records} = fixture(t);
+  const draft = await beginRemoval('/@one',item);
+  assert.deepEqual(kinds(records),['pending']);
+  assert.equal((await readHistory('/@one')).entries[0].unconfirmed,true);
+  await draft.discard();
+  assert.deepEqual(records,{});
+});
+
+test('an unclear removal reaches history only after a complete scan of the same playlist', async t => {
+  const {store,records} = fixture(t);
+  delete store.getKeys;
+  assert.equal((await beginRemoval('/@one',item)).keep(),true);
+  assert.equal(await settleRemovals('/@two',new Set(),true),0);
+  assert.equal(await settleRemovals('/@one',new Set(),false),0);
+  assert.deepEqual(kinds(records),['pending']);
+  assert.equal(await settleRemovals('/@one',new Set(['test_000009']),true),1);
+  assert.deepEqual(kinds(records),['removal']);
+  const {entries:[{removedAt, ...saved}]} = await readHistory('/@one');
+  assert.deepEqual(saved,item);
+  assert.equal(await settleRemovals('/@one',new Set(),true),0);
+});
+
+test('an unclear removal is forgotten when the video is still in the list', async t => {
+  const {records} = fixture(t);
+  (await beginRemoval('/@one',item)).keep();
+  assert.equal(await settleRemovals('/@one',new Set([item.id]),false),0);
+  assert.deepEqual(records,{});
+});
+
+test('a saved draft is enough when storage fills up before the removal is confirmed', async t => {
+  const {store,records} = fixture(t);
+  const draft = await beginRemoval('/@one',item);
+  store.getBytesInUse = async () => 8 * 1024 * 1024;
+  assert.equal(await draft.confirm(),true);
+  assert.deepEqual(kinds(records),['pending']);
+  assert.equal(await settleRemovals('/@one',new Set(),true),1);
+  assert.deepEqual(kinds(records),['removal']);
 });
 
 test('a stop while saving a confirmed removal prevents another YouTube action', async () => {

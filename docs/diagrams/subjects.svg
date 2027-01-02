@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="198" viewBox="0 0 780 198" role="img" aria-labelledby="title" stroke-linecap="round" stroke-linejoin="round">
+  <title id="title">My camera setup → Match “camera” → Photography &amp; Videography</title>
+  <style>
+    text { font: 600 18px system-ui, sans-serif; text-anchor: middle; fill: #142536 }
+    .code { font: 15px ui-monospace, monospace; fill: #45596d }
+  </style>
+  <rect width="780" height="198" rx="12" fill="#f8fafc"/>
+  <path d="M226 70h57m-9-8 9 8-9 8" fill="none" stroke="#536778" stroke-width="2"/>
+  <path d="M486 70h57m-9-8 9 8-9 8" fill="none" stroke="#536778" stroke-width="2"/>
+  <g transform="matrix(.98 .2254 -.49 .6762 76 15)">
+    <path d="M0 100h158l2 3H2Z M158 0l2 3v100l-2-3Z" fill="#f1f5f9" stroke="#7b8899" stroke-width="0.9"/>
+    <rect x="0" y="0" width="158" height="100" rx="1" fill="#ffffff" stroke="#7b8899" stroke-width="0.9"/>
+    <rect x="9" y="8" width="140" height="60" rx="4" fill="#dceeff" stroke="none" stroke-width="0.9"/>
+    <path d="M49 25h14l6-8h17l6 8h16v30H49Z" fill="#ffffff" stroke="#176bc0" stroke-width="1.5"/>
+    <circle cx="78" cy="40" r="11" fill="#dceeff" stroke="#176bc0"/>
+    <circle cx="99" cy="31" r="2" fill="#176bc0" stroke="none"/>
+    <rect x="10" y="76" width="102" height="4" rx="2" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+    <rect x="10" y="87" width="54" height="3" rx="1" fill="#c7d2df" stroke="none" stroke-width="0.9"/>
+  </g>
+  <text x="130" y="151">My camera setup</text>
+  <text x="130" y="176" class="code">Video title</text>
+  <g transform="matrix(.98 .2254 -.49 .6762 336 15)">
+    <path d="M0 100h158l2 3H2Z M158 0l2 3v100l-2-3Z" fill="#f1f5f9" stroke="#7b8899" stroke-width="0.9"/>
+    <rect x="0" y="0" width="158" height="100" rx="1" fill="#ffffff" stroke="#7b8899" stroke-width="0.9"/>
+    <rect x="1" y="1" width="156" height="18" rx="1" fill="#dceeff" stroke="none" stroke-width="0.9"/>
+    <rect x="10" y="26" width="138" height="13" rx="2" fill="#f1f5f9" stroke="none" stroke-width="0.9"/>
+    <rect x="17" y="31" width="59" height="3" rx="1" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+    <rect x="125" y="29" width="8" height="7" rx="1" fill="#ffffff" stroke="#c7d2df" stroke-width="0.9"/>
+    <rect x="10" y="43" width="138" height="13" rx="2" fill="#ffead5" stroke="none" stroke-width="0.9"/>
+    <rect x="17" y="48" width="44" height="3" rx="1" fill="#be550b" stroke="none" stroke-width="0.9"/>
+    <path d="M125 51l4 4 9-11" fill="none" stroke="#be550b" stroke-width="1.9"/>
+    <rect x="10" y="60" width="138" height="13" rx="2" fill="#f1f5f9" stroke="none" stroke-width="0.9"/>
+    <rect x="17" y="65" width="78" height="3" rx="1" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+    <rect x="125" y="63" width="8" height="7" rx="1" fill="#ffffff" stroke="#c7d2df" stroke-width="0.9"/>
+    <rect x="10" y="77" width="138" height="13" rx="2" fill="#f1f5f9" stroke="none" stroke-width="0.9"/>
+    <rect x="17" y="82" width="57" height="3" rx="1" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+    <rect x="125" y="80" width="8" height="7" rx="1" fill="#ffffff" stroke="#c7d2df" stroke-width="0.9"/>
+  </g>
+  <text x="390" y="151">Match “camera”</text>
+  <text x="390" y="176" class="code">subjects.js</text>
+  <g transform="matrix(.98 .2254 -.49 .6762 596 15)">
+    <path d="M0 100h158l2 3H2Z M158 0l2 3v100l-2-3Z" fill="#f1f5f9" stroke="#7b8899" stroke-width="0.9"/>
+    <rect x="0" y="0" width="158" height="100" rx="1" fill="#ffffff" stroke="#7b8899" stroke-width="0.9"/>
+    <rect x="9" y="8" width="140" height="60" rx="4" fill="#ffead5" stroke="none" stroke-width="0.9"/>
+    <path d="M50 29l12-9h41v36H62L50 45Z" fill="#ffffff" stroke="#be550b" stroke-width="1.5"/>
+    <circle cx="60" cy="38" r="3" fill="#be550b" stroke="none"/>
+    <path d="M77 39l4 4 9-11" fill="none" stroke="#be550b" stroke-width="1.9"/>
+    <rect x="10" y="76" width="102" height="4" rx="2" fill="#7b8899" stroke="none" stroke-width="0.9"/>
+    <rect x="10" y="87" width="54" height="3" rx="1" fill="#c7d2df" stroke="none" stroke-width="0.9"/>
+  </g>
+  <text x="650" y="151">Photography &amp;</text>
+  <text x="650" y="176">Videography</text>
+</svg>

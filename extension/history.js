@@ -5,6 +5,7 @@ import {validVideoId, videoURL} from './library.js';
 const prefix = 'ytcleanup.removal.';
 const scoped = prefix + 'v2:';
 const ownerPrefix = owner => scoped + encodeURIComponent(owner) + ':';
+const pendingPrefix = owner => 'ytcleanup.pending.' + encodeURIComponent(owner) + ':';
 const temporary = new Map();
 const limit = 8 * 1024 * 1024;
 let cachedStore;
@@ -33,39 +34,111 @@ async function keys(store) {
 async function storedEntries(owner) {
   const store = chrome.storage.local;
   const scope = ownerPrefix(owner);
-  const names = (await keys(store)).filter(key => key.startsWith(scope) ||
+  const names = (await keys(store)).filter(key => key.startsWith(scope) || key.startsWith(pendingPrefix(owner)) ||
     (key.startsWith(prefix) && !key.startsWith(scoped)));
   if (!names.length) return [];
   const data = await store.get(names);
-  return Object.entries(data).filter(([key, entry]) => key.startsWith(prefix) && entry?.owner === owner);
+  return Object.entries(data).filter(([, entry]) => entry?.owner === owner);
 }
 
-export async function recordRemoval(owner, {id, title, channel, duration}) {
-  if (!validVideoId(id)) return false;
-  const entry = {owner, id, title, channel, duration, removedAt:Date.now()};
-  try {
-    const store = chrome.storage.local;
-    const name = ownerPrefix(owner) + crypto.randomUUID();
-    // Keep space for date tracking. Never auto-delete an older recovery link.
-    if (store.getBytesInUse) {
-      const size = new TextEncoder().encode(name + JSON.stringify(entry)).byteLength;
-      if (await store.getBytesInUse(null) + size > limit) throw new Error('History space exhausted.');
-    }
-    await store.set({[name]:entry});
-    if (cachedStore === store) legacyKeys?.add(name);
-    return true;
-  } catch {
-    // Keep a recovery link available for export if local storage fills up.
-    if (!temporary.has(owner)) temporary.set(owner, []);
-    temporary.get(owner).push(entry);
-    return false;
+async function put(name, entry) {
+  if (!validVideoId(entry.id)) throw new Error('Invalid video ID.');
+  const store = chrome.storage.local;
+  // Keep space for date tracking. Never auto-delete an older recovery link.
+  if (store.getBytesInUse) {
+    const size = new TextEncoder().encode(name + JSON.stringify(entry)).byteLength;
+    if (await store.getBytesInUse(null) + size > limit) throw new Error('History space exhausted.');
   }
+  await store.set({[name]:entry});
+  if (cachedStore === store) legacyKeys?.add(name);
+}
+
+async function drop(names) {
+  const store = chrome.storage.local;
+  await store.remove(names);
+  if (cachedStore === store) for (const name of names) legacyKeys?.delete(name);
+}
+
+// Keep a recovery link available for export if local storage fills up.
+function keepTemporary(entry) {
+  if (!validVideoId(entry.id)) return;
+  if (!temporary.has(entry.owner)) temporary.set(entry.owner, []);
+  temporary.get(entry.owner).push(entry);
+}
+
+// Save the details before YouTube is asked to remove a video. If its reply
+// never arrives, the next scan can still tell whether the video has gone.
+export async function beginRemoval(owner, {id, title, channel, duration}) {
+  const entry = {owner, id, title, channel, duration, removedAt:Date.now()};
+  const draft = {...entry, unconfirmed:true};
+  const key = crypto.randomUUID();
+  const draftName = pendingPrefix(owner) + key;
+  let stored = true;
+  try { await put(draftName, draft); }
+  catch { stored = false; }
+  const discard = async () => {
+    if (!stored) return;
+    try { await drop([draftName]); }
+    catch { /* The next scan checks a leftover draft against the playlist. */ }
+  };
+  return {
+    discard,
+    async confirm() {
+      try { await put(ownerPrefix(owner) + key, entry); }
+      catch {
+        // A saved draft is enough. The next scan moves it into the history.
+        if (!stored) keepTemporary(entry);
+        return stored;
+      }
+      await discard();
+      return true;
+    },
+    keep() {
+      if (!stored) keepTemporary(draft);
+      return stored;
+    }
+  };
+}
+
+// Compare unconfirmed removals with a fresh scan. A video still in the list
+// was not removed. Only a complete scan can show that one has gone.
+export async function settleRemovals(owner, present, complete) {
+  const store = chrome.storage.local;
+  const scope = pendingPrefix(owner);
+  const names = (await keys(store)).filter(key => key.startsWith(scope));
+  const data = names.length ? await store.get(names) : {};
+  const confirmed = {};
+  const finished = [];
+  let settled = 0;
+  for (const [name, entry] of Object.entries(data)) {
+    if (validVideoId(entry?.id) && !present.has(entry.id)) {
+      if (!complete) continue;
+      const {unconfirmed, ...record} = entry;
+      confirmed[ownerPrefix(owner) + name.slice(scope.length)] = record;
+      settled++;
+    }
+    finished.push(name);
+  }
+  // Write the history first. A repeat after a failure uses the same keys.
+  if (settled) {
+    await store.set(confirmed);
+    if (cachedStore === store) for (const name of Object.keys(confirmed)) legacyKeys?.add(name);
+  }
+  if (finished.length) await drop(finished);
+  const kept = (temporary.get(owner) || []).filter(entry => !entry.unconfirmed || !present.has(entry.id));
+  for (const entry of kept) {
+    if (!entry.unconfirmed || !complete) continue;
+    delete entry.unconfirmed;
+    settled++;
+  }
+  if (kept.length) temporary.set(owner, kept);
+  else temporary.delete(owner);
+  return settled;
 }
 
 export async function clearHistory(owner) {
   const records = await storedEntries(owner);
-  if (records.length) await chrome.storage.local.remove(records.map(([key]) => key));
-  if (cachedStore === chrome.storage.local) for (const [key] of records) legacyKeys?.delete(key);
+  if (records.length) await drop(records.map(([key]) => key));
   temporary.delete(owner);
 }
 
@@ -81,7 +154,8 @@ export async function readHistory(owner) {
       channel:typeof item.channel === 'string' ? item.channel : '',
       duration:typeof item.duration === 'string' ? item.duration : '',
       removedAt:Number.isSafeInteger(item.removedAt) && item.removedAt > 0 &&
-        item.removedAt <= 8.64e15 ? item.removedAt : null
+        item.removedAt <= 8.64e15 ? item.removedAt : null,
+      ...(item.unconfirmed === true && {unconfirmed:true})
     });
   }
   return {entries, skipped:records.length - entries.length};
@@ -103,7 +177,8 @@ function historyRow(entry) {
   image.src = 'https://i.ytimg.com/vi/' + entry.id + '/hqdefault.jpg';
   row.querySelector('.historyDuration').textContent = entry.duration;
   row.querySelector('.historyTitle').textContent = entry.title;
-  row.querySelector('.historyMeta').textContent = [entry.channel,entry.removedAt && time.format(entry.removedAt)].filter(Boolean).join(' · ');
+  row.querySelector('.historyMeta').textContent = [entry.channel,entry.removedAt && time.format(entry.removedAt),
+    entry.unconfirmed && 'Removal not confirmed'].filter(Boolean).join(' · ');
   return row;
 }
 
@@ -283,7 +358,7 @@ export function setupHistory(context, download, restore) {
     if (request !== version) return;
     const session = temporary.get(owner) || [];
     if (session.length) $('historyWarning').textContent += ' Some links are only in this window. Save links before closing it.';
-    entries = stored.concat(session).sort((a,b)=>b.removedAt-a.removedAt);
+    entries = stored.concat(session).filter(entry => !entry.unconfirmed || !current.has(entry.id)).sort((a,b)=>b.removedAt-a.removedAt);
     render();
   }
 

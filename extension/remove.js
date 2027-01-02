@@ -128,7 +128,7 @@
       }
       await wait(120);
     }
-    return fail('YouTube did not confirm the removal.');
+    return { ...fail('YouTube did not confirm the removal.'), uncertain: true };
   }
 
   let busy = false;

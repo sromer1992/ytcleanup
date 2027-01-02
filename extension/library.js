@@ -116,7 +116,7 @@ export async function removeBatch(items, {remove, stopped, report}) {
     try {
       result = await remove(item.id, index + 1, items.length);
     } catch (error) {
-      result = {ok: false, reason: error.message, fatal: true};
+      result = {ok: false, reason: error.message, fatal: true, uncertain: true};
     }
     if (result.stopped) break;
     if (result.ok) removed.add(item.id);
