@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {prepare, filterLibrary, seconds, totalTime, setSelection, removeBatch} from '../extension/library.js';
+import {prepare, validVideoId, filterLibrary, seconds, totalTime, setSelection, removeBatch} from '../extension/library.js';
 
 const sample = [
   {id:'A1234567890', title:'Make a table', channel:'Jules', progress:null, duration:'1:02:52'},
@@ -29,6 +29,13 @@ test('duration totals and ordering exclude unknown lengths from shortest', () =>
   assert.deepEqual(order('original'),[0,1,2,3,4]);
 });
 
+test('video IDs must be strings even when other types look valid after conversion', () => {
+  assert.equal(validVideoId('ABC-123_456'), true);
+  const invalid = [12345678901, [sample[0].id], 'bad!1234567', null];
+  for (const id of invalid) assert.equal(validVideoId(id), false);
+  assert.ok(prepare(invalid.map(id => ({id}))).every(item => !item.selectable));
+});
+
 test('bulk selection excludes unavailable, duplicate and invalid IDs, and preserves other selections', () => {
   const items = prepare([...sample,sample[0],{...sample[1],id:'bogus'}]);
   const selected = new Set();
@@ -42,14 +49,14 @@ test('removals run serially and stop on the first ambiguous outcome without retr
   const called = [], events = [];
   const result = await removeBatch(library.slice(0,4), {
     stopped:()=>false, report:(item,result,done)=>events.push(done),
-    remove:async id=>{
-      called.push(id);
+    remove:async (id,position,total)=>{
+      called.push({id,position,total});
       if (called.length === 2) return {ok:false,reason:'missing',fatal:false};
       if (called.length === 3) throw new Error('lost tab');
       return {ok:true};
     }
   });
-  assert.deepEqual(called,sample.slice(0,3).map(item=>item.id));
+  assert.deepEqual(called,sample.slice(0,3).map(({id},i)=>({id,position:i+1,total:4})));
   assert.deepEqual(events,[1,2,3]);
   assert.deepEqual([...result.removed],[sample[0].id]);
   assert.deepEqual(result.failures.map(f=>f.reason),['missing','lost tab']);

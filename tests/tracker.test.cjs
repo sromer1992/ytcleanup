@@ -33,7 +33,7 @@ function request(actions, playlistId = 'WL') {
   };
 }
 
-function fixture(initial = {}) {
+function fixture(initial = {}, temporary = {}, setup = () => {}) {
   const data = structuredClone(initial);
   const listeners = {};
   const event = name => ({
@@ -43,17 +43,29 @@ function fixture(initial = {}) {
   });
   const local = {
     async setAccessLevel(options) { local.access = options.accessLevel; },
-    async get(name) { return structuredClone(name === null ? data : {[name]:data[name]}); },
+    async getKeys() { return Object.keys(data); },
+    async get(name) {
+      if (name === null) throw new Error('Unexpected full storage read');
+      const names = Array.isArray(name) ? name : [name];
+      return structuredClone(Object.fromEntries(names.filter(k=>k in data).map(k=>[k,data[k]])));
+    },
     async set(values) { Object.assign(data, structuredClone(values)); },
     async remove(keys) { for (const name of keys) delete data[name]; }
   };
+  const session = {
+    async get(name) { return structuredClone({[name]:temporary[name]}); },
+    async set(values) { Object.assign(temporary, structuredClone(values)); },
+    async remove(name) { delete temporary[name]; },
+  };
+  setup(local,session);
   const runtime = {id:'ext', getURL:name=>'chrome-extension://ext/' + name, onMessage:event('message')};
   const webRequest = {
     onBeforeRequest:event('before'), onCompleted:event('complete'),
     onBeforeRedirect:event('redirect'), onErrorOccurred:event('error')
   };
+  const tabs = {};
   const tracker = vm.runInNewContext(source + '\nWLTracker', {
-    chrome:{runtime, webRequest, storage:{local}}, TextDecoder, URL
+    chrome:{runtime, webRequest, storage:{local,session}, tabs}, TextDecoder, URL
   });
   tracker.install();
   const message = fields => new Promise(resolve => {
@@ -62,15 +74,15 @@ function fixture(initial = {}) {
       sender, value => resolve(structuredClone(value))), true);
   });
   let seq = 0;
-  function start(actions, timeStamp = at) {
+  function start(actions, timeStamp = at, documentId) {
     const requestId = String(++seq);
     const {requestBody, ...details} = request(actions);
-    listeners.before.fn({...details, requestBody, requestId, timeStamp});
+    listeners.before.fn({...details, requestBody, requestId, timeStamp, documentId});
     return (statusCode = 200, name = 'complete') =>
       listeners[name].fn({...details, requestId, statusCode, timeStamp:at});
   }
   return {
-    changes:details=>structuredClone(tracker.changes(details)), data, local, listeners, start, message,
+    changes:details=>structuredClone(tracker.changes(details)), data, local, listeners, start, message, tabs,
     configure:(enabled, clear = false)=>message({command:'configure', enabled, clear})
   };
 }
@@ -144,7 +156,7 @@ test('only matching IDs bind to an owner and an unknown owner cannot see a bound
   const f = fixture();
   f.start([add(first),add(second)])();
   const unbound = await f.message({ids:[first], owner:''});
-  assert.equal(unbound.total, 2);
+  assert.equal(unbound.total, 1);
   assert.deepEqual(unbound.dates, [[first,today]]);
   assert.deepEqual(f.data[key(first)], {date:today});
   assert.deepEqual((await f.message({ids:[first],owner:'/@alice'})).dates, [[first,today]]);
@@ -236,4 +248,147 @@ test('storage failures are reported and do not break the next queued operation',
   assert.equal((await f.configure(true)).writeError, false);
   f.start([add(second)])();
   assert.deepEqual((await f.message()).dates, [[second,today]]);
+});
+
+test('a suspended worker recovers only pending IDs and days from session storage', async () => {
+  const temporary = {};
+  const f = fixture({},temporary);
+  f.start([add(first),add(second)],before);
+  await f.message();
+  const [[id, pending]] = temporary['ytcleanup.pendingEdits'];
+  assert.deepEqual(Object.keys(pending).sort(),['date','edits','expires','owner']);
+  assert.deepEqual(pending.edits, [[first,true],[second,true]]);
+  const restarted = fixture(f.data, temporary);
+  restarted.listeners.complete.fn({requestId:id, statusCode:200});
+  assert.deepEqual((await restarted.message()).dates,[[first,yesterday],[second,yesterday]]);
+  assert.deepEqual(temporary,{});
+});
+
+test('abandoned or expired edits are discarded at startup', async () => {
+  const temporary = {};
+  const f = fixture({},temporary);
+  f.start([add(first)]);
+  await f.message();
+  temporary['ytcleanup.pendingEdits'][0][1].expires = 1;
+  const restarted = fixture({},temporary);
+  restarted.listeners.complete.fn({requestId:'1', statusCode:200});
+  assert.deepEqual((await restarted.message()).dates,[]);
+  assert.deepEqual(temporary,{});
+});
+
+test('a late, older success cannot overwrite a newer one across worker restarts', async () => {
+  const temporary = {};
+  const f = fixture({},temporary);
+  f.start([add(first),add(second)],before);
+  f.start([add(second)])();
+  await f.message();
+  const restarted = fixture(f.data,temporary);
+  restarted.listeners.complete.fn({requestId:'1',statusCode:200});
+  assert.deepEqual((await restarted.message()).dates,[[first,yesterday],[second,today]]);
+});
+
+test('shared video IDs retain independent dates and clear/forget stay owner-scoped', async () => {
+  const alice = '/@alice';
+  const bob = '/@bob';
+  const f = fixture();
+  f.start([add(first)],before)();
+  assert.deepEqual((await f.message({owner:alice})).dates,[[first,yesterday]]);
+  f.start([add(first),add(second)])();
+  assert.deepEqual((await f.message({owner:alice,ids:[first]})).dates,[[first,yesterday]]);
+  assert.deepEqual((await f.message({owner:bob})).dates,[[first,today],[second,today]]);
+  assert.equal((await f.message({owner:alice})).total,1);
+  assert.deepEqual(await f.message({owner:bob, command:'forget', ids:[second]}),{ok:true});
+  assert.equal((await f.message({owner:bob})).total,1);
+  await f.message({owner:alice, command:'configure', enabled:true, clear:true});
+  assert.deepEqual((await f.message({owner:bob})).dates,[[first,today]]);
+  assert.deepEqual((await f.message({owner:alice})).dates,[]);
+});
+
+test('forget and clear preserve a later provisional save with the same video ID', async () => {
+  for (const action of [{command:'forget'}, {command:'configure',enabled:true,clear:true}]) {
+    const f = fixture({[key(first)]:{date:yesterday,owner:'/@alice'}});
+    f.start([add(first)])();
+    assert.deepEqual((await f.message({owner:'/@alice'})).dates,[[first,yesterday]]);
+    await f.message({...action,owner:'/@alice',ids:[first]});
+    assert.deepEqual(f.data[key(first)],{date:today});
+    assert.deepEqual((await f.message({owner:'/@bob'})).dates,[[first,today]]);
+    await f.message({command:'forget',owner:'/@bob',ids:[first]});
+    assert.equal(f.data[key(first)],undefined);
+  }
+});
+
+test('a new provisional save cannot supersede a pending document-scoped save', async () => {
+  const f = fixture();
+  f.tabs.sendMessage = async () => ({owner:'/@alice'});
+  const pending = f.start([add(first)], before, 'playlist');
+  f.start([add(first)])();
+  pending();
+  assert.deepEqual((await f.message({owner:'/@alice'})).dates,[[first,yesterday]]);
+  assert.deepEqual((await f.message({owner:'/@bob'})).dates,[[first,today]]);
+});
+
+test('an owner-specific forget cannot suppress a pending anonymous save', async () => {
+  const f = fixture({[key(first)]:{date:yesterday,owner:'/@alice'}});
+  const pending = f.start([add(first)]);
+  await f.message({command:'forget',ids:[first],owner:'/@alice'});
+  pending();
+  assert.deepEqual((await f.message({owner:'/@bob'})).dates,[[first,today]]);
+});
+
+test('a document-bound owner keeps same-video edits distinct across accounts', async () => {
+  const f = fixture();
+  const calls = [];
+  f.tabs.sendMessage = async (tab,msg,options) => {
+    calls.push([tab,msg,options.documentId]);
+    if (options.documentId === 'feed') throw new Error('No receiver');
+    return {owner:'/@'+options.documentId};
+  };
+  const firstSave = f.start([add(first)],before,'alice');
+  f.start([add(first)],at,'bob')();
+  firstSave();
+  assert.deepEqual((await f.message({owner:'/@bob'})).dates,[[first,today]]);
+  assert.deepEqual((await f.message({owner:'/@alice'})).dates,[[first,yesterday]]);
+  f.start([remove(first)],at,'bob')();
+  assert.equal((await f.message({owner:'/@bob'})).total,0);
+  assert.deepEqual((await f.message({owner:'/@alice'})).dates,[[first,yesterday]]);
+  f.start([add(second)],at,'feed')();
+  assert.deepEqual((await f.message({owner:'/@bob'})).dates,[[second,today]]);
+  assert.deepEqual(calls,['alice','bob','bob','feed'].map(id => [3,'latergrid:tracking-owner',id]));
+});
+
+test('only an explicitly complete owner scan reconciles absent or opaque removals', async () => {
+  const f = fixture({
+    [key(first)]:{date:yesterday,owner:'/@me'},
+    [key(second)]:{date:today,owner:'/@me'},
+    [key(third)]:{date:today,owner:'/@other'}
+  });
+  await f.message({owner:'/@me',ids:[first]});
+  assert.ok(f.data[key(second)]);
+  await f.message({owner:'',ids:[first],complete:true});
+  assert.ok(f.data[key(second)]);
+  await f.message({owner:'/@me',ids:[first],complete:true});
+  assert.equal(f.data[key(second)],undefined);
+  assert.equal(f.data[key(third)].owner,'/@other');
+});
+
+test('startup access failures recover and invalid requests do not mark storage broken', async () => {
+  let calls = 0;
+  const f = fixture({}, {}, local => {
+    local.setAccessLevel = async () => { if (++calls === 1) throw new Error('temporary'); };
+  });
+  f.start([add(first)])();
+  assert.deepEqual((await f.message()).dates,[[first,today]]);
+  assert.equal(calls,2);
+  for (const fields of [{ids:{}},{command:'unknown'},{command:'configure',enabled:'yes'},{owner:42}]) {
+    assert.deepEqual(await f.message(fields),{error:true});
+  }
+  assert.equal((await f.message()).writeError,false);
+});
+
+test('malformed date records cannot corrupt a scan or leak counts across owners', async () => {
+  const f = fixture({[key(first)]:null,[key(second)]:{date:'2026-02-31'},[key(third)]:{date:today,owner:{}}});
+  const result = await f.message({owner:'/@alice',complete:true});
+  assert.equal(result.total,0);
+  assert.deepEqual(result.dates,[]);
+  assert.equal(result.writeError,false);
 });

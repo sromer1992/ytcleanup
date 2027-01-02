@@ -48,17 +48,22 @@ function fixture() {
   let now = 0;
   const f = {
     location: { href: 'https://www.youtube.com/playlist?list=WL&hl=en' },
-    items: [],
+    items: [], bylines: [],
     tick() {},
     querySelector(selector) {
-      if (selector.startsWith('ytd-playlist-video-list-renderer:')) return f;
-      if (selector.startsWith('ytd-masthead') && f.signedOut) return { closest: () => null };
-      if (selector.startsWith('yt-page-header-') && f.stats) return { childNodes: [{ textContent: f.stats }] };
-      if (selector.startsWith('ytd-continuation-')) return f.continuation;
-      if (selector.startsWith('#alerts ')) return f.alert;
+      if (selector === 'ytd-playlist-video-list-renderer:not([hidden])') return f.noList ? null : f;
+      if (selector.includes('ytd-masthead a[href*="/signin"]') && f.signedOut) return { closest: () => null };
+      if (selector.includes('ytd-playlist-header-renderer #stats') && f.stats) return { childNodes: [{ textContent: f.stats }] };
+      if (selector.includes('ytd-continuation-item-renderer:not([hidden])')) return f.continuation;
+      if (selector.includes('#alerts ytd-alert-renderer #text')) return f.alert;
+      if (selector.includes('ytd-message-renderer')) return f.message;
       return null;
     },
-    querySelectorAll: () => f.items,
+    querySelectorAll(selector) {
+      if (selector.includes('yt-page-header-renderer yt-content-metadata-view-model a[href]')) return f.bylines;
+      if (selector === 'ytd-playlist-video-renderer, yt-lockup-view-model') return f.items;
+      return [];
+    },
   };
   const context = vm.createContext({
     URL, location: f.location, document: f,
@@ -73,7 +78,7 @@ function fixture() {
 test('reads video metadata, playlist order and exact supported link formats', () => {
   const { reader, items } = fixture();
   items.push(entry('/watch?list=WL&v=' + first, '32.6%', ' Test  title '), entry('/shorts/' + second));
-  const [a, b] = reader.readAll();
+  const [a, b] = reader.rows().map(reader.readRow);
   assert.deepEqual({ ...a }, {
     id: first, title: 'Test title', channel: 'Channel name', duration: '1:26:03',
     progress: 33, unavailable: false, thumbnail: 'https://i.ytimg.com/vi/' + first + '/hqdefault.jpg',
@@ -184,6 +189,71 @@ test('waits for the first batch and a delayed continuation, then snapshots both'
   assert.deepEqual(progress, [1, 2]);
 });
 
+test('a slow page without a spinner gets real scroll retries before accepting a hidden count', async () => {
+  const f = fixture();
+  f.stats = '24 videos';
+  f.hidden = true;
+  f.alert = label('Unavailable videos are hidden');
+  const top = entry('/watch?v=' + first);
+  const bottom = entry('/watch?v=' + second);
+  f.items = [top, bottom];
+  let crossed = 0, away = false, activated = 0;
+  top.scrollIntoView = () => { away = true; };
+  bottom.scrollIntoView = () => {
+    if (away) crossed++;
+    away = false;
+  };
+  f.tick = now => {
+    if (now >= 6800 && !f.hidden && crossed >= 2 && f.items.length === 2) {
+      f.items.push(entry('/watch?v=ab_CD-ef014'));
+    }
+  };
+  const result = await f.reader.loadAll({onStall() { activated++; f.hidden = false; }});
+  assert.equal(result.complete,true);
+  assert.equal(activated,1);
+  assert.equal(result.items.length,3);
+  assert.equal(result.hiddenCount,21);
+});
+
+test('a reused section continuation advances again immediately when the row count changes',async () => {
+  const f=fixture();
+  const list={querySelector:()=>null};
+  const section={querySelector:selector=>selector.includes('#continuations') ? f.next : null};
+  f.stats='3 videos';
+  let calls=0;
+  f.next={scrollIntoView(){ calls++; }};
+  function add(i) {
+    const item=entry('/watch?v=ab_CD-ef01'+i);
+    item.closest=selector=>selector.startsWith('ytd-playlist-video-list') ? list :
+      selector.startsWith('ytd-item-section') ? section : null;
+    f.items.push(item);
+  }
+  add(1);
+  f.tick = now => {
+    if (now === 400 && calls === 1) add(2);
+    if (now === 800 && calls === 2) { add(3); f.next=null; }
+  };
+  const result=await f.reader.loadAll();
+  assert.equal(result.complete,true);
+  assert.equal(calls,2);
+  assert.equal(result.items.length,3);
+});
+
+test('a stalled hidden page has bounded retries even with heavily throttled timers', async () => {
+  const f=fixture();
+  f.hidden=true;
+  f.throttle=3200;
+  f.items=[entry('/watch?v='+first)];
+  let activations=0, scrolls=0, elapsed=0;
+  f.continuation={scrollIntoView(){ scrolls++; }};
+  f.tick=now=>{elapsed=now;};
+  const result=await f.reader.loadAll({onStall(){ activations++; }});
+  assert.equal(result.complete,false);
+  assert.equal(activations,1);
+  assert.ok(scrolls >= 3 && scrolls <= 5);
+  assert.ok(elapsed < 40000);
+});
+
 test('a hidden-video alert explains a stable count gap only after all continuations finish', async () => {
   for (const mode of ['complete','pending','other','hiddenAlert']) {
     const f = fixture();
@@ -221,4 +291,90 @@ test('distinguishes an explicitly empty playlist, sign-in, timeout, navigation a
   f.location.href += '&list=LL';
   assert.match((await f.reader.loadAll()).reason, /left Watch Later/);
   assert.match((await f.reader.loadAll({ shouldStop: () => true })).reason, /stopped/);
+});
+
+test('counts entire localized numbers and refuses abbreviated, fractional or malformed counts', () => {
+  const f = fixture();
+  for (const [stats, expected] of [
+    ['1.000 Videos',1000],['1.234 Videos',1234],['1,234 videos',1234],['1 234 vidéos',1234],
+    ['1\u202f234 vidéos',1234],['1.234 vídeos',1234],['1.234 video',1234],["1.234 video's",1234],['1.234 videoer',1234],
+    ['1\u00a0234 видео',1234],['1 234 filmy',1234],['123 filmów',123],['١٬٢٣٤ فيديو',1234],
+    ['१,२३४ वीडियो',1234],['1,234 本の動画',1234],['動画 1,234 本',1234],['1,234 个视频',1234],
+    ['1,234 部影片',1234],['동영상 1,234개',1234],['２３４ videos',234],
+    ['0 videos',0],['No videos',0],['A creator • 124 videos • 637 views',124],['1.2K videos',null],
+    ['1.23 videos',null],['1.000.23 videos',null],['1,0 videos',null],['1234.000 videos',null],
+    ['2,000 views',null],['4 weeks ago',null],
+  ]) {
+    f.stats = stats;
+    const state = f.reader.pageState();
+    assert.equal(state.expected,expected,stats);
+    assert.equal(state.empty,expected === 0,stats);
+  }
+});
+
+test('reads translated notices and exact unavailable titles without interpreting normal titles', async () => {
+  const f = fixture();
+  for (const text of ['Cette playlist est vide.', 'Diese Playlist ist leer.', 'この再生リストは空です。']) {
+    f.message = label(text);
+    assert.equal(f.reader.pageState().empty,true,text);
+  }
+  f.stats = '1.000 Videos';
+  f.message = label('No videos');
+  assert.equal(f.reader.pageState().empty,false);
+  f.items.push(entry('/watch?v=' + first));
+  f.alert = label('Nicht verfügbare Videos werden ausgeblendet.');
+  assert.equal((await f.reader.loadAll()).hiddenCount,999);
+  for (const text of ['[Privates Video]', '[Vídeo privado]', '[Vidéo supprimée]', '非公開動画','[비공개 동영상]','[Удаленное видео]']) {
+    assert.equal(f.reader.readRow(entry('/watch?v=' + first, '', text)).unavailable,true,text);
+    assert.equal(f.reader.readRow(entry('/watch?v=' + first, '', text+' review')).unavailable,false);
+  }
+});
+
+test('unrecognized count waits through detached continuation; a stalled request remains partial', async () => {
+  for (const delayed of [true,false]) {
+    const f = fixture();
+    f.stats = '無効';
+    f.items.push(entry('/watch?v=' + first));
+    f.continuation = {scrollIntoView() {}};
+    f.tick = now => {
+      if (now >= 800) f.continuation = null;
+      if (delayed && now === 8000) f.items.push(entry('/watch?v=' + second));
+    };
+    const result = await f.reader.loadAll();
+    assert.equal(result.complete, delayed);
+    assert.equal(result.items.length, delayed ? 2 : 1);
+  }
+});
+
+test('reads a single owner from visible playlist bylines and rejects missing or conflicting identities', () => {
+  const f = fixture();
+  f.items.push(entry('/watch?v=' + first));
+  assert.equal(f.reader.ownerKey(),'');
+  for (const path of ['/@person','/channel/abc','/user/abc','/c/abc']) {
+    f.bylines = [label('Owner',{href:path + '/videos'}),label('Same',{href:path}),
+      label('Hidden',{href:'/@old',hidden:true}),label('External',{href:'https://example.com/@person'})];
+    assert.equal(f.reader.ownerKey(),path);
+    f.bylines.push(label('Other',{href:'/@other'}));
+    assert.equal(f.reader.ownerKey(),'');
+  }
+  f.bylines = [label('Stale',{href:'/@old'})];
+  f.signedOut = true;
+  assert.equal(f.reader.ownerKey(),'');
+});
+
+test('excludes nested or hidden rows and suggestions when there is no list container', () => {
+  const f = fixture();
+  const included = entry('/watch?list=WL&v=' + first);
+  const hidden = entry('/watch?list=WL&v=' + second);
+  const nested = entry('/watch?list=WL&v=' + second);
+  hidden.closest = selector => selector === '[hidden]' ? {} : null;
+  nested.parentElement = {closest:selector => selector.includes('yt-lockup-view-model') ? included : null};
+  f.items.push(included,hidden,nested);
+  assert.equal(f.reader.rows().length,1);
+  const suggestion = entry('/watch?list=WL&v=' + second);
+  suggestion.closest = selector => selector.includes('item-section') ? {querySelector:()=>({})} : null;
+  f.items.push(suggestion,entry('/watch?v=' + second));
+  f.noList = true;
+  assert.equal(f.reader.rows().length,1);
+  assert.equal(f.reader.rows()[0],included);
 });

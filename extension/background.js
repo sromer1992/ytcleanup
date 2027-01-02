@@ -19,5 +19,7 @@ async function openManager() {
 
 let opening;
 chrome.action.onClicked.addListener(() => {
-  opening ??= openManager().finally(() => { opening = null; });
+  opening ??= openManager()
+    .catch(() => console.warn('YT Cleanup could not open. Try the toolbar button again.'))
+    .finally(() => { opening = null; });
 });

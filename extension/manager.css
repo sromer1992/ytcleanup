@@ -26,6 +26,9 @@
   color: var(--text);
   scrollbar-color: var(--muted) transparent;
 }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) { color-scheme: light; --bg: #fff; --text: #0f0f0f; --field: #fff; --surface: #f2f2f2; --dialog: #fff }
+}
 :root[data-theme="light"] {
   color-scheme: light;
   --bg: #fff;
@@ -72,12 +75,18 @@ header { background: var(--bg); border-bottom: 1px solid var(--line) }
 .brand { font-size: 22px; font-weight: 700; letter-spacing: -.9px; gap: 10px; white-space: nowrap }
 .search { background: var(--field); color: var(--muted); height: 40px; border: 1px solid var(--border); border-radius: 24px; gap: 10px; padding: 0 15px }
 .top .search { padding-right: 0; overflow: hidden; font-size: 16px }
-.top .search kbd { font-size: 12px }
 .top .search svg { order: 1; padding: 8px 18px; height: 100%; width: 60px; background: var(--surface); color: var(--text); border-left: 1px solid var(--border) }
 .search svg { width: 18px }
 .search input { width: 100%; min-width: 50px; height: 100%; outline: none; color: var(--text) }
 .search input::placeholder { color: var(--muted) }
-.search:focus-within { border-color: var(--link) }
+.search:focus-within { border-color: var(--link); outline: 2px solid var(--link); outline-offset: 2px }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+.pages { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 18px }
+.pages span { color: var(--muted); font-size: 13px }
+.pages button { padding: 0 10px }
+#videoPages { margin: 24px auto }
+#reviewList:focus-visible { outline: 2px solid var(--link) }
+#aboutTitle:focus, #subjectTitle:focus { outline: none }
 .search:focus-within kbd, .search:has(input:not(:placeholder-shown)) kbd { display: none }
 .tools { justify-self: end; gap: 7px }
 .divider { height: 19px; width: 1px; background: var(--line); margin-inline: 3px }
@@ -123,7 +132,6 @@ h1 { font-size: clamp(30px, 2.45vw, 38px); line-height: 1.2; font-weight: 680; l
 .filters button[aria-pressed=true] { color: var(--on-active); background: var(--text); font-weight: 620 }
 .filters button[aria-pressed=true] span { color: var(--on-active); opacity: .75 }
 .selectAll { margin-left:auto; gap: 9px; font-size: 14px; font-weight: 500; color: var(--text); padding: 6px 0 }
-.selectAll:hover { color: var(--text) }
 .selectAll input { appearance: none; width: 17px; height: 17px; margin: 0; border: 1.6px solid var(--muted); border-radius: 5px }
 .selectAll input:checked, .selectAll input:indeterminate { background: var(--red); border-color: var(--red) }
 .selectAll input:checked::before, .selectAll input:indeterminate::before { content: ""; display: block; width: 8px; height: 4px; border-left: 2px solid white; border-bottom: 2px solid white; transform: translate(3px, 3px) rotate(-45deg) }
@@ -191,7 +199,14 @@ progress::-webkit-progress-value { background: var(--red) }
 #notice.warn { border-color: #6f5033; color: var(--warn); background: var(--warn-bg) }
 #noticeText { margin-right: auto }
 #noticeHistory { color: var(--link); height: 30px }
-#notice .icon { flex-shrink: 0; height: 28px }
+#notice .icon { flex-shrink: 0; height: 34px }
+@media (forced-colors: active) {
+  input[type=checkbox], #track { appearance: auto !important; accent-color: auto }
+  input[type=checkbox]::before, input[type=checkbox]::after { display: none !important }
+  .box, .pick[aria-checked=true], button:focus-visible, .search:focus-within { outline: 2px solid Highlight }
+  .pick[aria-checked=true] .box { background: Highlight; color: HighlightText }
+  button { border: 1px solid ButtonText }
+}
 #actionBar { position: fixed; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 14px; bottom: 28px; left: 50%; transform: translateX(-50%); background: var(--dialog); box-shadow: 0 6px 30px #0009, 0 0 0 1px #0003; border-radius: 16px; border: 1px solid var(--line); padding: 14px 15px 14px 21px; min-width: min(510px, 95vw); max-width: 95vw; overflow: hidden }
 .selection { margin-right: auto; gap: 12px; white-space: nowrap }
 #feedback { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--dialog); max-width: 94%; width: max-content; padding: 9px 13px 9px 18px; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 4px 25px #0007; z-index: 4 }
@@ -210,7 +225,6 @@ progress::-webkit-progress-value { background: var(--red) }
 .secondary { border: 1px solid var(--line); background: var(--surface); color: var(--text) }
 .secondary:hover:enabled { background: var(--hover) }
 .primary svg, .secondary svg, #download svg { width: 17px }
-#clear { padding-inline: 10px }
 dialog { width: min(510px, 94vw); color: var(--text); border: 1px solid var(--line); border-radius: 16px; background: var(--dialog); padding: 26px; box-shadow: 0 12px 40px var(--shadow) }
 dialog::backdrop { background: #0009 }
 h2 { font-size: 22px; letter-spacing: -.55px; font-weight: 640; line-height: 1.3 }
@@ -255,9 +269,6 @@ p { color: var(--body); line-height: 1.55; margin: 9px 0 16px }
 #historyDialog { width: min(710px, 94vw) }
 .historyHeading { display: flex; align-items: center; justify-content: space-between; gap: 10px }
 #historyDialog p { margin-top: 6px }
-#historyDialog strong { color: var(--text); font-weight: 600 }
-#historyDialog .search { background: var(--field); border-color: var(--border); grid-row: auto }
-#historyDialog .search:focus-within { border-color: var(--link) }
 #historyCount { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums }
 #historyTools { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 0 4px 11px; border-bottom: 1px solid var(--line) }
 #historyTools .selectAll { margin: 0 auto 0 0; font-size: 13px }
@@ -271,7 +282,8 @@ p { color: var(--body); line-height: 1.55; margin: 9px 0 16px }
 #restoreStatus { color: var(--success) }
 #historyWarning, #restoreStatus.warn { color: var(--warn) }
 #historyDialog #restoreStatus { margin: 10px 4px 0; font-size: 13px }
-#historyWarning:empty, #historyEmpty:empty, #restoreStatus:empty { display: none }
+#historyEmpty:empty { display: none }
+#restoreStatus:empty, #historyWarning:empty { margin: 0; padding: 0; height: 0 }
 #historyMore { display: flex; margin: 10px auto }
 #historyDialog .dialogButtons { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 17px; justify-content: space-between }
 #historyClear { font-weight: 500; color: var(--danger); padding-left: 4px }
@@ -311,12 +323,29 @@ p { color: var(--body); line-height: 1.55; margin: 9px 0 16px }
   #historyCount { display: none }
   #historyDialog .search { gap: 7px; padding-inline: 9px }
 }
+.subject { display: flex; width: fit-content; max-width: 100%; margin-top: 6px; gap: 5px; font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--muted); border-radius: 4px }
+.subject span { overflow: hidden; text-overflow: ellipsis }
+.subject svg { width: 14px; height: 14px; flex: none }
+.subject:hover:enabled { color: var(--text); text-decoration: underline; text-underline-offset: 3px }
+#settingsDialog .tracking { margin-top: 22px }
+#settingsDialog p, #subjectHint { font-size: 14px; overflow-wrap: anywhere }
+#subjectDialog { width: min(448px, 94vw) }
+#subjectHint { max-height: 4.65em; overflow: auto }
+#subjectList { max-height: min(42vh, 370px); overflow: auto; margin: 0 -6px; padding: 3px; border-block: 1px solid var(--line) }
+#subjectList label, #channelList label { display: flex; align-items: center; cursor: pointer; gap: 12px; padding: 10px }
+#subjectList label:hover, #channelList label:hover { background: var(--hover) }
+#subjectList input, #channelList input { margin: 0; width: 16px; height: 16px; flex: none; accent-color: var(--red) }
+#subjectList label { border-radius: 8px; font-weight: 500; overflow-wrap: anywhere }
+#subjectList small { color: var(--muted); margin-left: auto; font-size: 13px; font-variant-numeric: tabular-nums }
+#newSubject { display: flex; gap: 8px; margin-top: 15px }
+#subjectName { border: 1px solid var(--border); padding: 0 12px; border-radius: 9px; min-width: 0; flex: 1; background: var(--field) }
+#subjectName:focus { outline: 2px solid var(--link); outline-offset: -1px }
+#clearSubjects { margin-right: auto }
+#subjectError:not(:empty), #settingsError:not(:empty) { color: var(--danger); font-size: 13px; margin-top: 12px }
 #channelDialog { width: min(425px, 94vw) }
 #channelDialog .search { margin: 18px 0 12px }
 #channelList { max-height: min(44vh, 370px); overflow: auto; color: var(--muted); font-size: 13px }
-#channelList label { display: flex; gap: 12px; align-items: center; cursor: pointer; padding: 10px; border-radius: 9px }
-#channelList label:hover { background: var(--hover) }
-#channelList input { accent-color: var(--red); width: 16px; height: 16px; flex-shrink: 0; margin: 0 }
+#channelList label { border-radius: 9px }
 #channelList span:first-of-type { color: var(--text); font-size: 14px; font-weight: 500; overflow-wrap: anywhere }
 #channelList small { display: block; color: var(--muted); margin-top: 2px; font-size: 12px; font-weight: 400 }
 #channelList span:last-child { margin-left: auto; padding-right: 4px }
@@ -327,10 +356,10 @@ p { color: var(--body); line-height: 1.55; margin: 9px 0 16px }
 .importBox { padding-top: 17px; border-top: 1px solid var(--line) }
 .importBox h3 { margin-top: 0 }
 .tracking label { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-weight: 600; font-size: 15px; cursor: pointer }
-#track { appearance: none; margin: 0; width: 37px; height: 22px; padding: 3px; border-radius: 20px; background: var(--muted); flex: none }
-#track::after { display: block; content: ""; width: 16px; height: 16px; border-radius: 50%; background: white }
-#track:checked { background: var(--red) }
-#track:checked::after { transform: translateX(15px) }
+:is(#track, #autoSubjects) { appearance: none; margin: 0; width: 37px; height: 22px; padding: 3px; border-radius: 20px; background: var(--muted); flex: none }
+:is(#track, #autoSubjects)::after { display: block; content: ""; width: 16px; height: 16px; border-radius: 50%; background: white }
+:is(#track, #autoSubjects):checked { background: var(--red) }
+:is(#track, #autoSubjects):checked::after { transform: translateX(15px) }
 #clearTracked { padding: 0; font-size: 13px; height: 24px; margin-bottom: 14px; color: var(--danger) }
 #trackingResult:not(:empty) { color: var(--warn); margin-bottom: 14px; font-size: 13px }
 #olderDates summary { font-weight: 550; font-size: 14px; cursor: pointer }
@@ -358,18 +387,20 @@ p { color: var(--body); line-height: 1.55; margin: 9px 0 16px }
 }
 @media (max-width: 720px) {
   .top { grid-template-columns: 1fr auto; padding: 15px 0 }
-  .search { grid-row: 2; grid-column: 1 / -1; width: 100% }
+  .top .search { grid-row: 2; grid-column: 1 / -1; width: 100% }
   .heading { margin: 24px 0 19px }
   .view { gap: 8px }
-  .selectAll { margin-left: auto }
   .toolbar { gap: 10px; margin-bottom: 14px }
   #actionBar { width: 94%; gap: 8px; padding: 12px; bottom: 12px; flex-wrap: wrap; min-width: 0 }
   #actionBar:not([hidden]) + #feedback { bottom: 144px }
-  #actionBar:not(:has(#stop:enabled:not([hidden]))) .selection { flex: 1 1 63% }
+  #actionBar:not(:has(#stop:not([hidden]))) .selection { flex: 1 1 63% }
   #mark, #review { flex: 1 }
   body { padding-bottom: 160px }
   #actionBar .primary, #actionBar .secondary { padding-inline: 11px; font-size: 13px }
   .selection { gap: 7px }
+}
+@media (max-width: 380px) {
+  .tools #youtube { font-size: 0; width: 30px; padding: 0; gap: 0 }
 }
 @media (max-width: 510px) {
   #openHistory span, #refresh span, .tools .divider { display: none }
@@ -378,8 +409,9 @@ p { color: var(--body); line-height: 1.55; margin: 9px 0 16px }
   #historyDialog .dialogButtons button { padding-inline: 6px }
   #historyDialog .dialogButtons #historyClear { padding-left: 0 }
   .facets { width: 100%; gap: 8px }
-  .facet { max-width: 100%; flex: 1; font-size: 12px; padding-inline: 8px; gap: 5px }
+  .facet { min-width: min(124px, 100%); max-width: 100%; flex: 1; font-size: 12px; padding-inline: 8px; gap: 5px }
   .facet span { max-width: 42vw }
+  #subjectDialog .dialogButtons { column-gap: 4px }
   #mark svg { display: none }
   #actionBar :is(#mark,#review) { font-size: 12px; padding-inline: 6px }
   .dateFields { gap: 8px }
@@ -392,7 +424,7 @@ p { color: var(--body); line-height: 1.55; margin: 9px 0 16px }
   .brand { font-size: 17px; gap: 6px }
   .brand img { width: 26px; height: 26px }
   .tools .plain { font-size: 12px; gap: 3px; padding: 0 5px }
-  .tools .icon { width: 26px }
+  .tools .icon { width: 34px; min-height: 34px }
   .view { width: 100%; justify-content: space-between }
   .title { flex-direction: row; align-items: center; gap: 12px }
   #summary { font-size: 12px }

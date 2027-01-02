@@ -4,7 +4,7 @@
 
 ## Remove videos
 
-1. Tick the videos you want to remove, or click **Watched → Select all matches**.
+1. Tick the videos you want to remove, or click **Watched → Select all**.
 2. Click **Remove selected** and check the list. Videos stay ticked even if a filter hides them.
 3. Click **Remove** and leave the YouTube tab visible until it’s done.
 
@@ -20,6 +20,7 @@ Open **History** and click **Restore**. To add a few back in one go, tick them a
 | Pick a few channels | **All channels** → tick the channels → **Apply** |
 | Group videos by channel | **Playlist order → Channel A–Z** |
 | See your oldest saves first | **Playlist order → Oldest added** |
+| Filter by subject | **Settings → Automatic subject detection → Save**, then **All subjects** |
 | Filter by date | **Date added** → pick a range → **Apply** |
 | Mark videos as unwatched | Tick the videos and click **Mark as not watched** |
 
@@ -27,7 +28,7 @@ Open **History** and click **Restore**. To add a few back in one go, tick them a
 
 ## Missing videos?
 
-Scroll to the bottom of the YouTube tab, then click **Check again** in YT Cleanup. **Refresh** clears your selection.
+Scroll to the bottom of the YouTube tab, then click **Check again** in YT Cleanup. **Refresh** clears your selection, unless a removal stopped early.
 
 ## Optional import for older dates
 

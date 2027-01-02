@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
   "name": "YT Cleanup",
-  "version": "1.5.0",
+  "version": "1.6.1",
+  "homepage_url": "https://github.com/sromer1992/ytcleanup",
   "minimum_chrome_version": "116",
   "description": "Filter YouTube Watch Later by channel, date or playback, remove videos in bulk and restore them from local history.",
   "permissions": ["storage", "webRequest", "scripting"],
@@ -20,8 +21,8 @@
     "default_icon": { "16": "icons/16.png", "20": "icons/20.png", "24": "icons/24.png", "32": "icons/32.png", "48": "icons/48.png" }
   },
   "content_scripts": [{
-    "matches": ["https://www.youtube.com/playlist*"],
-    "include_globs": ["https://www.youtube.com/playlist?list=WL*"],
+    "matches": ["https://www.youtube.com/playlist?*", "https://www.youtube.com/playlist/?*"],
+    "include_globs": ["https://www.youtube.com/playlist*list=WL*"],
     "js": ["reader.js", "remove.js", "sort.js", "batch.js", "bridge.js"],
     "run_at": "document_end"
   }],

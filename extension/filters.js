@@ -1,3 +1,4 @@
+import {pageRange, showPages, searchHandler} from './view.js';
 import {groupChannels} from './library.js';
 import {rangeFor, displayDate, matchingDates} from './preferences.js';
 import {parseWatchLaterCSV} from './import.js';
@@ -10,6 +11,7 @@ export function createFilters(refresh, saveDates) {
   let channels = new Set();
   let date = rangeFor('any');
   let library = [];
+  let hasDates = false;
   let groups = [];
   let draftChannels;
   let dates = new Map();
@@ -41,21 +43,25 @@ export function createFilters(refresh, saveDates) {
     $('allChannels').disabled = !draftChannels.size;
   }
 
-  function listChannels() {
+  const channelSearch = searchHandler(() => groups.length, () => listChannels());
+  function listChannels(page = 0) {
+    channelSearch.cancel();
     const fragment = document.createDocumentFragment();
     const search = $('channelSearch').value.trim().toLocaleLowerCase();
-    for (const {key, name, count} of groups) {
+    const matches = groups.filter(({name,key}) => (name + ' ' + (key.startsWith('/') ? key.slice(1) : ''))
+      .toLocaleLowerCase().includes(search));
+    const range = pageRange(matches.length, 100, page);
+    showPages('channelPages',range,matches.length, next => {
+      listChannels(next);
+      $('channelList').querySelector('input')?.focus();
+    });
+    for (const {key, name, count} of matches.slice(range.start, range.end)) {
       const handle = key.startsWith('/') ? key.slice(1) : '';
-      if (!(name + ' ' + handle).toLocaleLowerCase().includes(search)) continue;
       const row = document.createElement('label');
       const check = document.createElement('input');
       check.type = 'checkbox';
       check.checked = draftChannels.has(key);
-      check.onchange = () => {
-        if (check.checked) draftChannels.add(key);
-        else draftChannels.delete(key);
-        updateChannelCount();
-      };
+      check.value = key;
       const channel = document.createElement('span');
       channel.textContent = name;
       if (handle && handle !== name) {
@@ -80,9 +86,17 @@ export function createFilters(refresh, saveDates) {
     listChannels();
     $('channelDialog').showModal();
   };
-  $('channelSearch').oninput = listChannels;
+  $('channelList').onchange = event => {
+    const check = event.target;
+    if (check.checked) draftChannels.add(check.value);
+    else draftChannels.delete(check.value);
+    updateChannelCount();
+  };
+  $('channelSearch').oninput = channelSearch.schedule;
+  $('channelDialog').onclose = channelSearch.cancel;
   $('allChannels').onclick = () => {
     draftChannels.clear();
+    $('channelSearch').focus();
     $('channelSearch').value = '';
     listChannels();
   };
@@ -114,7 +128,7 @@ export function createFilters(refresh, saveDates) {
     $('forget').hidden = !(draftDates || dates).size;
     $('clearTracked').hidden = !tracking.total || clearTracked;
     $('trackingResult').textContent = clearTracked ?
-      'Apply to clear all tracked dates in this Chrome profile, including other YouTube accounts.' : '';
+      'Apply to clear tracked dates for this playlist.' : '';
   }
 
   $('dates').onclick = () => {
@@ -154,10 +168,12 @@ export function createFilters(refresh, saveDates) {
         throw new Error('Choose just the extracted Watch Later CSV, up to 4 MB.');
       }
       const text = await file.text();
-      const matches = matchingDates(parseWatchLaterCSV(text), library);
+      const conflicts = new Set();
+      const matches = matchingDates(parseWatchLaterCSV(text,id => conflicts.add(id)), library);
       draftDates = matches;
       $('importResult').textContent = file.name + ' · ' + matches.size.toLocaleString() +
-        ' matching video IDs. Apply to replace the imported dates.';
+        ' matching video IDs. ' + (conflicts.size ? 'Used the latest date for ' + conflicts.size + ' repeated IDs. ' : '') +
+        'Apply to replace the imported dates.';
       coverage();
     } catch (error) {
       $('dateError').textContent = error.message;
@@ -214,6 +230,7 @@ export function createFilters(refresh, saveDates) {
   };
   return {
     get active() { return !!channels.size || date.preset !== 'any'; },
+    get showUnknownDates() { return hasDates || date.preset === 'unknown'; },
     get values() { return {channels, date}; },
     setLibrary(items, imported, recorded) {
       library = items;
@@ -226,9 +243,9 @@ export function createFilters(refresh, saveDates) {
       for (const group of previous) {
         if (channels.has(group.key) && !keys.has(group.key)) groups.push({...group, count:0});
       }
-      const known = items.some(item => item.added);
+      hasDates = items.some(item => item.added);
       for (const option of $('sort').querySelectorAll('option[value=newest], option[value=oldest]')) {
-        option.disabled = !known;
+        option.disabled = !hasDates;
       }
       if ($('sort').selectedOptions[0].disabled && items.length) {
         $('sort').value = 'original';
@@ -236,11 +253,10 @@ export function createFilters(refresh, saveDates) {
       }
       updateLabels();
     },
-    afterRemoval(removedItems) {
-      if (!channels.size || !removedItems.length) return;
+    afterRemoval(affected) {
+      if (!channels.size || !affected.size) return;
       // setLibrary retains missing groups across rescans. Drop a selection
       // only when a confirmed removal emptied that channel in the full list.
-      const affected = new Set(removedItems.map(item => item.channelKey));
       for (const {key, count} of groups) {
         if (count === 0 && affected.has(key)) channels.delete(key);
       }

@@ -1,0 +1,24 @@
+{
+  "name": "yt-cleanup",
+  "version": "1.6.1",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Manage YouTube Watch Later in Chrome",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "test": "node --test",
+    "test:browser": "node tests/extension.cjs",
+    "test:zip": "node tools/package.cjs && node tools/verify-zip.cjs",
+    "preview": "node tests/extension.cjs --store-preview",
+    "test:fixture": "node tests/check-menu.cjs",
+    "icons": "node tools/icons.cjs",
+    "package": "node tools/package.cjs"
+  },
+  "devDependencies": {
+    "jszip": "3.10.2",
+    "playwright": "1.62.1",
+    "selfsigned": "5.5.0",
+    "sharp": "0.35.5"
+  }
+}

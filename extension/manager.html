@@ -14,6 +14,8 @@
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.3"/><path d="m16 16 5 5"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12m0-12L6 18"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 10a9 9 0 0 1 15-4l2 2M21 14A9 9 0 0 1 6 18l-2-2"/><path d="M20 3v5h-5M4 21v-5h5"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M10 2h4l.6 2.6 2 .9 2.4-1.4L21.9 7l-1.4 2.4.9 2 2.1.6v3l-2.6.7-.9 1.8 1.3 2.3-2.8 2.7-2.3-1.4-2 .8L14 24h-4l-.6-2.6-2-.8-2.4 1.3-2.9-2.8 1.4-2.4-.9-2L.5 14v-3l2.6-.7.9-1.8-1.3-2.3 2.8-2.7 2.3 1.4 2-.8z" transform="translate(1.3 .5) scale(.89)"/><circle cx="12" cy="12" r="3.5"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 3h9l9 9-9 9-9-9z"/><circle cx="8" cy="8" r="1.3"/></symbol>
     <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.4 9.3a2.7 2.7 0 1 1 4.45 2.1C12.75 12.25 12 12.32 12 14M12 17h.01"/></symbol>
     <symbol id="i-up" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
     <symbol id="i-sort" viewBox="0 0 24 24"><path d="M3 6h18M3 12h13M3 18h8"/></symbol>
@@ -41,6 +43,7 @@
         <button id="refresh" class="plain" title="Refresh" aria-label="Refresh"><svg><use href="#i-refresh"/></svg><span>Refresh</span></button>
         <span class="divider"></span>
         <button id="youtube" class="plain" title="Go to the YouTube tab">YouTube<svg><use href="#i-up"/></svg></button>
+        <button id="settings" class="icon" title="Settings" aria-label="Settings" aria-haspopup="dialog"><svg><use href="#i-settings"/></svg></button>
         <button id="help" class="icon" title="Help and shortcuts" aria-label="Help and shortcuts"><svg><use href="#i-help"/></svg></button>
       </div>
     </div>
@@ -85,18 +88,20 @@
       </div>
       <div class="facets">
         <button class="facet" id="channels" aria-haspopup="dialog"><svg><use href="#i-channel"/></svg><span>All channels</span><svg><use href="#i-down"/></svg></button>
+        <button class="facet" id="subjects" aria-haspopup="dialog" hidden><svg><use href="#i-tag"/></svg><span>All subjects</span><svg><use href="#i-down"/></svg></button>
         <button class="facet" id="dates" aria-haspopup="dialog"><svg><use href="#i-calendar"/></svg><span>Date added</span><svg><use href="#i-down"/></svg></button>
         <button class="plain" id="reset" hidden>Clear filters</button>
       </div>
       <label class="selectAll"><input type="checkbox" id="selectAll"><span id="selectLabel">Select all</span></label>
     </div>
-    <div id="notice" role="status" hidden>
+    <div id="announcement" class="srOnly" role="status" aria-atomic="true"></div>
+    <div id="notice" hidden>
       <span id="noticeText"></span>
       <button id="noticeHistory" class="plain" aria-haspopup="dialog" hidden>View history</button>
       <button id="resume" class="secondary" hidden>Check again</button>
       <button id="dismiss" class="icon" aria-label="Dismiss"><svg><use href="#i-close"/></svg></button>
     </div>
-    <section id="state" aria-live="polite">
+    <section id="state">
       <div class="stateIcon"><svg><use href="#i-clock"/></svg></div>
       <h2 id="stateTitle">Loading Watch Later…</h2>
       <p id="stateDescription">Keep the YouTube tab open while YT Cleanup collects your videos.</p>
@@ -104,6 +109,7 @@
     </section>
     <div id="videos" aria-label="Watch Later videos"></div>
     <div id="sentinel" aria-hidden="true"></div>
+    <nav class="pages" id="videoPages" aria-label="Video pages" hidden><button type="button" class="secondary">Previous</button><span role="status"></span><button type="button" class="secondary">Next</button></nav>
   </main>
 
   <aside id="actionBar" hidden aria-label="Selection">
@@ -118,16 +124,45 @@
     <progress id="meter" hidden aria-label="Removal progress"></progress>
   </aside>
 
-  <div id="feedback" role="status" hidden>
+  <div id="feedback" hidden>
     <span></span><button class="plain" id="undo">Undo</button>
   </div>
 
+  <dialog id="settingsDialog" aria-labelledby="settingsTitle">
+    <h2 id="settingsTitle">Settings</h2>
+    <div class="tracking">
+      <label>Automatic subject detection<input id="autoSubjects" type="checkbox" role="switch" aria-describedby="subjectPrivacy" autofocus></label>
+      <p id="subjectPrivacy">Suggest subjects from video titles and channel names on this device. English titles work best. Click a subject under a video to correct it or add your own.</p>
+      <p>Turning this off hides subjects and keeps your corrections for next time.</p>
+    </div>
+    <div id="settingsError" role="alert"></div>
+    <div class="dialogButtons">
+      <button id="cancelSettings" class="secondary">Cancel</button>
+      <button id="saveSettings" class="primary">Save</button>
+    </div>
+  </dialog>
+  <dialog id="subjectDialog" aria-labelledby="subjectTitle" aria-describedby="subjectHint">
+    <h2 id="subjectTitle" tabindex="-1" autofocus>Filter by subject</h2>
+    <p id="subjectHint"></p>
+    <div id="subjectList" role="group" aria-labelledby="subjectTitle"></div>
+    <form id="newSubject" hidden>
+      <input id="subjectName" aria-label="New subject" placeholder="New subject" maxlength="48" autocomplete="off">
+      <button class="secondary" type="submit">Add</button>
+    </form>
+    <div id="subjectError" role="alert"></div>
+    <div class="dialogButtons">
+      <button id="clearSubjects" class="plain">Clear</button>
+      <button id="cancelSubjects" class="secondary">Cancel</button>
+      <button id="applySubjects" class="primary">Apply</button>
+    </div>
+  </dialog>
   <dialog id="channelDialog" aria-labelledby="channelTitle">
     <h2 id="channelTitle">Filter by channel</h2>
     <label class="search"><svg><use href="#i-search"/></svg>
       <input id="channelSearch" type="search" aria-label="Find a channel" placeholder="Search channels" autocomplete="off" autofocus>
     </label>
     <div id="channelList"></div>
+    <nav class="pages" id="channelPages" aria-label="Channel pages" hidden><button type="button" class="secondary">Previous</button><span role="status"></span><button type="button" class="secondary">Next</button></nav>
     <div class="dialogButtons">
       <button id="allChannels" class="plain">Clear</button>
       <button id="cancelChannels" class="secondary">Cancel</button>
@@ -239,6 +274,7 @@
     <h2 id="question"></h2>
     <p id="impact"></p>
     <div id="reviewList" tabindex="0" aria-label="Selected videos"></div>
+    <nav class="pages" id="reviewPages" aria-label="Review pages" hidden><button type="button" class="secondary">Previous</button><span role="status"></span><button type="button" class="secondary">Next</button></nav>
     <div class="dialogButtons">
       <button id="download" class="plain"><svg><use href="#i-save"/></svg>Save links</button>
       <button id="cancel" class="secondary" autofocus>Cancel</button>
@@ -247,8 +283,8 @@
   </dialog>
   <dialog id="about" aria-labelledby="aboutTitle">
     <form method="dialog" class="helpHeading">
-      <h2 id="aboutTitle">How to use YT Cleanup</h2>
-      <button class="icon" aria-label="Close help" autofocus><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+      <h2 id="aboutTitle" tabindex="-1" autofocus>How to use YT Cleanup</h2>
+      <button class="icon" aria-label="Close help"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
     </form>
     <div class="helpTopics">
       <details open>
@@ -257,9 +293,9 @@
           <ol>
             <li>Click the thumbnails of the videos you want to remove.</li>
             <li>Click <strong>Remove selected</strong>, check the list and confirm.</li>
-            <li>Keep the YouTube tab visible until it’s done. To finish early, click <strong>Stop after this video</strong> in that tab. The rest stay selected.</li>
+            <li>Keep the YouTube tab visible until it’s done. To finish early, click <strong>Stop after this video</strong> in that tab. The rest stay selected so you can review them and carry on.</li>
           </ol>
-          <p>Videos stay selected when you search or filter, even if you can’t see them. <strong>Refresh</strong> clears your selection.</p>
+          <p>Videos stay selected when you search or filter, even if you can’t see them. <strong>Refresh</strong> clears your selection, unless a removal stopped early.</p>
         </div>
       </details>
       <details>
@@ -274,10 +310,17 @@
           <dl>
             <div><dt>One channel</dt><dd>Click the channel name under a video</dd></div>
             <div><dt>Several channels</dt><dd>Click <strong>All channels</strong> and tick the ones you want</dd></div>
-            <div><dt>Finished videos</dt><dd>Click <strong>Watched</strong>, then <strong>Select all matches</strong></dd></div>
+            <div><dt>Finished videos</dt><dd>Click <strong>Watched</strong>, then <strong>Select all</strong></dd></div>
             <div><dt>Oldest saves</dt><dd>Click <strong>Playlist order</strong> and choose <strong>Oldest added</strong></dd></div>
           </dl>
           <p><strong>Newest added</strong> and <strong>Oldest added</strong> may need to change the order on YouTube too. YT Cleanup asks you first.</p>
+        </div>
+      </details>
+      <details>
+        <summary><svg aria-hidden="true"><use href="#i-down"/></svg>Group videos by subject</summary>
+        <div>
+          <p>Turn on <strong>Automatic subject detection</strong> in <strong>Settings</strong> and click <strong>Save</strong>. Then click <strong>All subjects</strong> to choose which ones to see.</p>
+          <p>Subjects are guesses, so check them before you remove anything. To fix one, click the subject under the video.</p>
         </div>
       </details>
       <details>
@@ -302,6 +345,12 @@
         <summary><svg aria-hidden="true"><use href="#i-down"/></svg>Some videos didn’t load</summary>
         <div>
           <p>Scroll to the bottom of the YouTube tab, then click <strong>Check again</strong> in YT Cleanup.</p>
+        </div>
+      </details>
+      <details>
+        <summary><svg aria-hidden="true"><use href="#i-down"/></svg>Why the YouTube tab opens by itself</summary>
+        <div>
+          <p>If your list stops loading, YT Cleanup may show the YouTube tab for a moment to load the rest. It also switches there while it removes videos.</p>
         </div>
       </details>
     </div>
@@ -330,6 +379,7 @@
         <a class="videoTitle" target="_blank" rel="noopener noreferrer"></a>
         <div class="details"><button class="channel"></button><button class="status"></button></div>
         <div class="added"></div>
+        <button class="subject" aria-haspopup="dialog" hidden><svg><use href="#i-tag"/></svg><span></span></button>
       </div>
     </article>
   </template>

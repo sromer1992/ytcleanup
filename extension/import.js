@@ -1,3 +1,5 @@
+import {validVideoId} from './library.js';
+
 // Parse only the selected Takeout playlist CSV. Older files may start with
 // a playlist description containing embedded commas, quotes and newlines.
 function* records(text) {
@@ -36,7 +38,7 @@ const wrongFile = 'Choose the Watch later-videos.csv file from the playlists fol
 // Returns video ID -> YYYY-MM-DD in the computer's local timezone.
 // All playlist exports share the same columns. The caller must ask for
 // Watch Later specifically and apply dates only to videos in the current list.
-export function parseWatchLaterCSV(text) {
+export function parseWatchLaterCSV(text, onConflict = () => {}) {
   if (typeof text !== 'string' || !text.trim()) throw new Error('The selected CSV is empty.');
   const rows = records(text.replace(/^\uFEFF/, ''));
   let header = columns(rows.next().value);
@@ -61,13 +63,14 @@ export function parseWatchLaterCSV(text) {
     n++;
     if (playlistIndex >= 0 && !/^WL[\w-]*$/.test(row[playlistIndex] || '')) throw new Error(wrongFile);
     const id = row[idIndex];
-    if (row.length !== header.length || !/^[\w-]{11}$/.test(id)) {
+    if (row.length !== header.length || !validVideoId(id)) {
       throw new Error('Invalid video entry ' + n + '. ' + wrongFile);
     }
     const date = localDay(row[timeIndex]);
     if (!date) throw new Error('Missing or invalid date or timezone for video ' + n + '. ' + wrongFile);
     if (dates.has(id) && dates.get(id) !== date) {
-      throw new Error('The CSV has conflicting dates for the same video. Choose a single Watch Later export.');
+      onConflict(id);
+      if (date < dates.get(id)) continue;
     }
     dates.set(id, date);
   }

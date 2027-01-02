@@ -49,8 +49,11 @@ test('rejects unrelated exports, unsupported headers, malformed quotes and inval
   ]) assert.throws(() => parseWatchLaterCSV(value), /CSV|Takeout/, value);
 });
 
-test('merges identical dates and refuses conflicts without partial results', () => {
+test('keeps the most recent date and reports conflicting IDs', () => {
   const start = legacy + first + ',' + added + '\n' + first + ',';
   assert.equal(parseWatchLaterCSV(start + '2025-06-09T12:25:32Z').size, 1);
-  assert.throws(() => parseWatchLaterCSV(start + '2025-02-05T12:25:32Z'), /conflicting/);
+  const conflicts = [];
+  const dates = parseWatchLaterCSV(start + '2025-02-05T12:25:32Z', id => conflicts.push(id));
+  assert.deepEqual(conflicts, [first]);
+  assert.equal(dates.get(first), parseWatchLaterCSV(legacy + first + ',' + added).get(first));
 });
