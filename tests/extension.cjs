@@ -422,6 +422,8 @@ function fixture(ids, mode) {
     await setYouTubeTheme('light');
     if (process.env.PREVIEW) await ui.screenshot({path:path.join(project,'YT Cleanup-light.png'),fullPage:true});
     await $('#help').click();
+    assert.deepEqual(await $('#about').evaluate(dialog => [dialog.scrollTop, document.activeElement.ariaLabel]),[0,'Close help']);
+    assert.equal(await $('.helpTopics details[open] summary').innerText(),'Remove videos');
     assert.match(await $('.iconCredit').innerText(),/List Video by Lucide Icons and Contributors/);
     assert.equal(await $('.iconCredit a').last().getAttribute('href'),'icons/lucide-LICENSE.txt');
     await $('#about button').click();
